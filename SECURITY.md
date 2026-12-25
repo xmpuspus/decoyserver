@@ -8,7 +8,7 @@ For a wrong BAD or a wrong STOP, open a normal issue. The [known limits](docs/li
 
 ## What wrongserver does on your computer
 
-- It runs the command that you give, with your rights, 5 to 40 times.
+- It runs the command that you give, with your rights, [several times](docs/how-it-works.md#one-check-runs-your-command-several-times).
 - It listens on `127.0.0.1` only. Another computer can't connect to it.
 - It never connects to another computer. If you give a `--host` that belongs to one, it refuses.
 - It makes a new password, a new authority and new certificates for each check.

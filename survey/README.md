@@ -5,13 +5,15 @@ I ran these tests on 25 December 2026 with wrongserver 0.1.0. All passwords were
 | Table | Content |
 |---|---|
 | [apps.txt](apps.txt) | Nine apps that people host themselves, with their database settings |
-| [libraries.txt](libraries.txt) | 65 setups of common libraries in six languages |
+| [libraries.txt](libraries.txt) | 69 setups of common libraries in six languages |
 
-## Seven of nine apps gave the password to a fake server
+## Eight of nine apps gave the password to a fake server
 
 I chose well-known open-source apps with a Postgres setting. For eight of them, I turned on encryption in the way that their settings offer. The Nextcloud installer doesn't ask for it, so I ran it as it comes.
 
-n8n and Umami didn't send the password. They get STOP and not GOOD, because a server program never ends, and a later connection could still be weak.
+Umami checks the server at its first connection. Then it runs `prisma migrate deploy`, which reads the same address and doesn't check. The table shows that as `conn 2`.
+
+n8n opened 6 connections, and each one refused the fake servers. It gets STOP and not GOOD, because it reads its tables at the start, and my server has only empty ones.
 
 I used the newest image of each app on that day:
 

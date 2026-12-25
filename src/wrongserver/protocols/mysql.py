@@ -97,7 +97,7 @@ def _answer_questions(talk: Conversation, number: int, data: bytes) -> None:
         kind, question = data[:1], data[1:]
         if kind == QUIT:
             return
-        value = answer(talk, question, VERSION) if kind in (QUERY, PREPARE) else None
+        value = answer(talk, question, {b"version": VERSION}) if kind in (QUERY, PREPARE) else None
         if kind == PREPARE or talk.reached is not Reached.PASSWORD:
             packets = [ERROR]
         elif value is None:

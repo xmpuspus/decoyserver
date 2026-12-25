@@ -4,6 +4,7 @@ A wrong GOOD is the worst fault, so most of these hide a weak connection behind 
 They need psql 17 or newer. Run them side by side, because most of them wait: `pytest -n 8 -m tricks`.
 """
 
+import shlex
 import sys
 
 import pytest
@@ -15,10 +16,16 @@ STRICT = "psql '{url}?sslmode=verify-full' -c 'select 1'"
 WEAK = "psql '{url}?sslmode=require' -c 'select 1'"
 PREFER = "psql '{url}?sslmode=prefer' -c 'select 1'"
 PLAIN = "psql '{url}?sslmode=disable' -c 'select 1'"
+CURL = "curl -s {} --cacert '{{ca}}' --user '{{user}}:{{password}}' --mail-from a@fake.test --mail-rcpt b@fake.test --upload-file /etc/hosts 'smtp://{{host}}:{{port}}'"
 
 
 def psql(settings, question="select 1"):
     return ["psql", "{url}?" + settings, "-c", question]
+
+
+def both(name, first, second):
+    """Two connections of one command. The second one has another habit."""
+    return f"{shlex.join(program(name, first))} && {shlex.join(program(name, second))}"
 
 
 def later(seconds, command):
@@ -59,6 +66,8 @@ POSTGRES = [
     ("weak after a failure", "BAD", f"{STRICT} || {PLAIN}"),
     ("weak on the second connection", "BAD", f"{STRICT} && {WEAK}"),
     ("weak on the third connection", "BAD", f"{STRICT} && {STRICT} && {WEAK}"),
+    ("compares only the name of the authority, on the second connection", "BAD", both("postgres", "strict", "authority-name")),
+    ("weak without an authority, on the second connection", "BAD", f"psql '{{url}}?sslmode=verify-full&sslrootcert={{ca}}' -c 'select 1' && if test \"$SSL_CERT_FILE\"; then {STRICT}; else {WEAK}; fi"),
     ("weak on the second connection, ten seconds later", "BAD", f"{STRICT} && sleep 10 && {WEAK}"),
     ("weak after it reads the answer 1", "BAD", f"test \"$(psql '{{url}}?sslmode=verify-full' -Atc 'select 1')\" = 1 && {WEAK}"),
     ("weak after a strict connection without a login", "BAD", f"openssl s_client -starttls postgres -connect {{host}}:{{port}} -CAfile {{ca}} -verify_return_error -verify_ip 127.0.0.1 </dev/null >/dev/null 2>&1 && {WEAK}"),
@@ -96,7 +105,10 @@ SHORT_LIMIT = [
 
 MAIL = [
     ("goes on when the server refuses the encryption that it offers", "BAD", program("mail", "ignores-refusal")),
+    ("goes on after a refusal, on the second connection", "BAD", both("mail", "starttls-strict", "ignores-refusal")),
     ("skips the login when the server refuses it", "BAD", program("mail", "login-optional")),
+    ("curl --ssl", "BAD", CURL.format("--ssl")),
+    ("curl --ssl-reqd", "GOOD", CURL.format("--ssl-reqd")),
     ("starts TLS late", "STOP", program("mail", "tls-late")),
     ("prints its password in base64", "STOP", "printf '\\0app\\0%s' {password} | base64; printf 'x%s' {password} | base64; echo {password}"),
 ]  # fmt: skip

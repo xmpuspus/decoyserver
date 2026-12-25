@@ -4,7 +4,7 @@
 wrongserver [options] {postgres,mysql,smtp} -- COMMAND
 ```
 
-wrongserver starts your command 5 to 40 times. Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
+wrongserver starts your command about 6 times, and [more often if it opens several connections](how-it-works.md#one-check-runs-your-command-several-times). Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
 
 ## Use a command that only connects
 
@@ -131,11 +131,13 @@ wrongserver postgres --json -- psql '{url}?sslmode=require' -c 'select 1'
   "fix": "Make your app check the certificate and the name of its server:\nsslmode=verify-full&sslrootcert=/path/to/ca.pem",
   "notes": ["As documented, sslmode=require encrypts but does not check who answers."],
   "connections": 1,
-  "runs": 4
+  "runs": 5
 }
 ```
 
 `reached` is `nothing`, `hung-up`, `went-on`, `bound-login`, `mail`, `login-answer` or `password`. The first two are what you want to see for a fake server.
+
+If a fake server got something, `connection` tells you which connection of your command it was. The number 2 means that the first one was safe, and the second one wasn't.
 
 The JSON never has the output of your command.
 

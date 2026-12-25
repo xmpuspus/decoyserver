@@ -1,0 +1,11 @@
+# What each fake server got, 25 December 2026. Made by survey/run.py apps
+name                              setting                                     answer  self-signed         other name          no encryption
+grafana                           ssl_mode=require                            BAD     PASSWORD            PASSWORD            hung-up
+gitea                             SSL_MODE=require                            BAD     PASSWORD            PASSWORD            hung-up
+miniflux                          sslmode=require                             BAD     PASSWORD            PASSWORD            hung-up
+metabase                          sslmode=require                             BAD     PASSWORD            PASSWORD            hung-up
+keycloak                          sslmode=require                             BAD     PASSWORD            PASSWORD            hung-up
+vaultwarden                       sslmode=require                             BAD     PASSWORD            PASSWORD            hung-up
+nextcloud installer               (none)                                      BAD     PASSWORD            PASSWORD            PASSWORD, plain
+n8n                               SSL_ENABLED=true                            STOP    hung-up             hung-up             hung-up
+umami                             sslmode=require                             BAD     PASSWORD, conn 2    PASSWORD, conn 2    hung-up

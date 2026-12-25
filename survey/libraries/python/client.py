@@ -106,6 +106,7 @@ CASES = {
     ),
     "flask-mail-tls": flask_mail,
     "odoo-mail-starttls": lambda: starttls(odoo_context()),
+    "smtplib-default": lambda: starttls(None),
     "smtplib-fixed": lambda: starttls(ssl.create_default_context()),
 }
 CASES[CASE]()

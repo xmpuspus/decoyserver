@@ -23,6 +23,7 @@ SURVEY = Path(__file__).resolve().parent
 LAB = "wrongserver-survey"
 HOST = "server.test"
 AT_THE_SAME_TIME = 4
+CELL = 20
 TRUST = ("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "PGSSLROOTCERT", "JAVA_TOOL_OPTIONS")
 SLOW_START = {"metabase": 90, "keycloak": 90}
 
@@ -136,18 +137,22 @@ LIBRARIES = {
         "sqlalchemy-asyncpg-fixed": 'ssl="verify-full"',
         "django-mysql-fixed": "ssl_ca, ssl_verify_identity=True",
         "sqlalchemy-mysqlconnector-fixed": "ssl_ca, ssl_verify_identity=True",
+        "smtplib-default": "starttls()",
         "smtplib-fixed": "starttls(context=create_default_context())",
     },
     "node": {
         "node-pg-require": "sslmode=require",
         "node-pg-require-libpq": "sslmode=require&uselibpqcompat=true",
         "prisma-client-pg-require": "sslmode=require",
+        "prisma-client-pg-libpq": "sslmode=require&uselibpqcompat=true",
         "prisma-cli-pg-require": "sslmode=require",
         "sequelize-pg-require": "sslmode=require",
         "typeorm-pg-ssl-true": "ssl: true",
         "drizzle-postgresjs-require": "sslmode=require",
         "knex-mysql2-ssl": "ssl: {}",
         "nodemailer-default": "secure: false",
+        "node-pg-fixed": "sslmode=verify-full",
+        "prisma-client-pg-fixed": "sslmode=verify-full",
         "prisma-cli-pg-fixed": "sslmode=require&sslaccept=strict&sslcert",
         "drizzle-postgresjs-fixed": "sslmode=verify-full",
         "knex-mysql2-fixed": "ssl: { verifyIdentity: true }",
@@ -266,11 +271,14 @@ def test(row, shared):
 def line(row, report):
     cells = []
     for server in ("self-signed", "other-name", "no-encryption"):
-        seen = report["servers"].get(server, {"reached": "-", "encrypted": True})
-        plain = seen["reached"] == "password" and not seen["encrypted"]
+        seen = report["servers"].get(server, {"reached": "-", "encrypted": True, "connection": 1})
         said = {"password": "PASSWORD", "nothing": "hung-up"}.get(seen["reached"], seen["reached"])
-        cells.append("PASSWORD, plain" if plain else said)
-    cells = [f"{cell:16}" for cell in cells]
+        if seen["reached"] == "password" and not seen["encrypted"]:
+            said += ", plain"
+        if seen["connection"] > 1:
+            said += f", conn {seen['connection']}"
+        cells.append(said)
+    cells = [f"{cell:{CELL}}" for cell in cells]
     return f"{row.name:34}{row.setting:44}{report['answer']:8}{''.join(cells)}".rstrip()
 
 
@@ -288,7 +296,7 @@ def main():
         reports = list(pool.map(lambda row: test(row, shared), rows))
 
     heads = ("self-signed", "other name", "no encryption")
-    title = f"{'name':34}{'setting':44}{'answer':8}{''.join(f'{head:16}' for head in heads)}".rstrip()
+    title = f"{'name':34}{'setting':44}{'answer':8}{''.join(f'{head:{CELL}}' for head in heads)}".rstrip()
     table = [title, *(line(row, report) for row, report in zip(rows, reports, strict=True))]
     if words:
         print("\n".join(table))

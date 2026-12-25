@@ -16,14 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
       - run: npm ci
       - run: pipx run wrongserver==0.1.0 postgres -- node connect.js
         env:
           DATABASE_URL: "{url}?sslmode=verify-full"
 ```
 
-The step fails for BAD and for STOP. A strict command with one connection takes about 10 seconds for Postgres and MySQL, and about 30 seconds for mail.
+The step fails for BAD and for STOP. A strict command with one connection takes about 10 seconds for Postgres and MySQL, and about 20 seconds for mail.
 
 ## GitLab
 

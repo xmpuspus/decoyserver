@@ -1,7 +1,10 @@
 """The command line: its messages, its exit codes, and what it leaves behind."""
 
+import json
 import os
 import re
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -11,6 +14,8 @@ import pytest
 from conftest import program
 
 import wrongserver as package
+from wrongserver import cli
+from wrongserver.certificates import Certificates
 
 
 def test_version(wrongserver):
@@ -91,6 +96,8 @@ def test_a_stop_signal_cleans_up(tmp_path, number):
         env={**os.environ, "TMPDIR": str(tmp_path)},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        # A shell makes its background jobs ignore Control-C, and these tests can be one.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
     limit = time.time() + 20
     while not (mark.exists() and mark.read_text().strip()) and time.time() < limit:
@@ -101,6 +108,75 @@ def test_a_stop_signal_cleans_up(tmp_path, number):
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
     assert not list(tmp_path.glob("wrongserver-*"))
+
+
+def test_a_second_stop_signal_does_not_leave_the_command_behind(tmp_path):
+    """The command ignores the first polite signal, and the user loses patience."""
+    mark = tmp_path / "pid"
+    command = f"trap '' TERM; echo $$ > {mark}; sleep 60 & wait; sleep 60"
+    tool = subprocess.Popen(
+        [sys.executable, "-m", "wrongserver", "postgres", "--", "sh", "-c", command],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    limit = time.time() + 20
+    while not (mark.exists() and mark.read_text().strip()) and time.time() < limit:
+        time.sleep(0.1)
+    child = int(mark.read_text())
+    for _ in range(2):
+        tool.send_signal(signal.SIGTERM)
+        time.sleep(1)
+    assert tool.wait(timeout=20) == 128 + signal.SIGTERM
+    with pytest.raises(ProcessLookupError):
+        os.killpg(child, 0)
+
+
+def test_a_fault_of_the_tool_is_never_a_bad(monkeypatch, capsys):
+    """Python ends with exit code 1 after a fault, and here 1 means that a fake server got the password."""
+
+    def broken(*words, **options):
+        raise RuntimeError("no idea")
+
+    monkeypatch.setattr(cli, "check", broken)
+    assert cli.main(["postgres", "--json", "--", "true"]) == 2
+    printed = capsys.readouterr()
+    assert "RuntimeError: no idea" in printed.err
+    assert json.loads(printed.out)["answer"] == "STOP"
+
+
+def test_a_refusal_does_not_look_like_a_weak_second_connection(wrongserver):
+    """`nc` opens the first connection and says nothing, and the second one is strict."""
+    strict = shlex.join(program("postgres", "strict"))
+    result = wrongserver("postgres", ["sh", "-c", f"nc -z {{host}} {{port}}; {strict}"], "--json")
+    assert result.answer == "GOOD", result.out
+    assert {row["connection"] for name, row in result.json["servers"].items() if name != "right"} == {1}
+
+
+def test_a_weak_check_of_the_authority_is_not_blamed_on_require(wrongserver):
+    result = wrongserver("postgres", program("postgres", "authority-name"), "--json")
+    assert result.answer == "BAD"
+    assert not any("sslmode=require" in note for note in result.json["notes"])
+
+
+def test_java_can_read_the_trust_file(tmp_path):
+    keytool = shutil.which("keytool")
+    if not keytool or subprocess.run([keytool, "-help"], capture_output=True).returncode:
+        pytest.skip("needs Java")
+    Certificates(str(tmp_path), "server.test")
+    words = [keytool, "-list", "-keystore", str(tmp_path / "ca.jks"), "-storepass", "changeit"]
+    assert "test-authority" in subprocess.run(words, capture_output=True, text=True).stdout
+
+
+def test_the_json_says_which_connection_was_weak(wrongserver):
+    strict, weak = (shlex.join(program("postgres", habit)) for habit in ("strict", "weak"))
+    result = wrongserver("postgres", ["sh", "-c", f"{strict}; {weak}"], "--json")
+    assert result.answer == "BAD"
+    assert {name: row["connection"] for name, row in result.json["servers"].items()} == {
+        "right": 1,
+        "self-signed": 2,
+        "other-name": 2,
+        "no-encryption": 1,
+    }
 
 
 def test_it_listens_on_this_computer_only(wrongserver, tmp_path):

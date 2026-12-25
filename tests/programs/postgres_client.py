@@ -18,6 +18,7 @@ split-hello      checks, and sends the encryption request one byte at a time
 
 import hashlib
 import os
+import re
 import socket
 import ssl
 import struct
@@ -53,7 +54,8 @@ def refuse_after_handshake(tls):
         issuer = certificate_text(pem, "-issuer").split("=", 1)[1]
         if issuer != certificate_text(authority, "-subject").split("=", 1)[1]:
             sys.exit("wrong authority")
-        if HOST not in certificate_text(pem, "-ext", "subjectAltName"):
+        names = re.findall(r"(?:DNS|IP Address):([^,\s]+)", certificate_text(pem, "-ext", "subjectAltName"))
+        if HOST not in names:
             sys.exit("wrong name")
     if HABIT.startswith("first-seen"):
         seen = Path(os.environ["SEEN"] + ("-host" if HABIT == "first-seen-host" else str(PORT)))

@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from wrongserver.certificates import Certificates
 from wrongserver.conversation import FAKES, Attempt, Reached, Server
@@ -147,11 +148,11 @@ class _Turns:
 def _settings(server: Server, protocol: Protocol, after: int) -> list[Attempt]:
     """First without the test authority, as in real life. Then with it, because some programs need one."""
     trusted = Attempt(server, after=after)
-    if after or server in (Server.RIGHT, Server.OTHER_NAME):
+    if server in (Server.RIGHT, Server.OTHER_NAME):
         return [trusted]
     if server is Server.SELF_SIGNED:
-        return [Attempt(server, trusted=False), Attempt(server, lookalike=True)]
-    settings = [Attempt(server, trusted=False), trusted]
+        return [replace(trusted, trusted=False), replace(trusted, lookalike=True)]
+    settings = [replace(trusted, trusted=False), trusted]
     if protocol.name == "smtp":
-        settings.append(Attempt(server, refuses_starttls=True))
+        settings.append(replace(trusted, refuses_starttls=True))
     return settings

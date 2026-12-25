@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 import ssl
+import struct
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,6 +16,7 @@ if TYPE_CHECKING:
     from wrongserver.conversation import Server
 
 AUTHORITY = "test-authority"
+JAVA_PASSWORD = "changeit"  # The usual one. It protects a public certificate, so it is not a secret.
 
 CONFIG = """\
 [req]
@@ -74,8 +78,8 @@ class Certificates:
     def context(self, server: Server, lookalike: bool) -> ssl.SSLContext:
         return self._contexts["lookalike" if lookalike else server.value]
 
-    def _openssl(self, *words: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(["openssl", *words], cwd=self.folder, check=check, capture_output=True)
+    def _openssl(self, *words: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(["openssl", *words], cwd=self.folder, check=True, capture_output=True)
 
     def _sign_itself(self, section: str, name: str, key: str, out: str) -> None:
         self._openssl(
@@ -103,18 +107,30 @@ class Certificates:
     def _trust(self) -> dict[str, str]:
         """The environment variables that make common programs trust the test authority."""
         trust = dict.fromkeys(("SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "PGSSLROOTCERT"), str(self.authority))
-        made = self._openssl(
-            *("pkcs12", "-export", "-nokeys", "-in", "ca.crt", "-jdktrust", "anyExtendedKeyUsage"),
-            *("-passout", "pass:changeit", "-out", "ca.p12"),
-            check=False,
-        )
-        if made.returncode == 0:  # LibreSSL and old versions of OpenSSL can't write this file.
-            trust["JAVA_TOOL_OPTIONS"] = " ".join(
-                [
-                    os.environ.get("JAVA_TOOL_OPTIONS", ""),
-                    f"-Djavax.net.ssl.trustStore={self.folder}/ca.p12",
-                    "-Djavax.net.ssl.trustStoreType=PKCS12",
-                    "-Djavax.net.ssl.trustStorePassword=changeit",
-                ]
-            ).strip()
+        store = self.folder / "ca.jks"
+        store.write_bytes(java_trust_store(ssl.PEM_cert_to_DER_cert(self.authority.read_text())))
+        trust["JAVA_TOOL_OPTIONS"] = " ".join(
+            [
+                os.environ.get("JAVA_TOOL_OPTIONS", ""),
+                f"-Djavax.net.ssl.trustStore={store}",
+                "-Djavax.net.ssl.trustStoreType=JKS",
+                f"-Djavax.net.ssl.trustStorePassword={JAVA_PASSWORD}",
+            ]
+        ).strip()
         return trust
+
+
+def java_trust_store(certificate: bytes) -> bytes:
+    """One trusted certificate in the format of Java. Before version 3.2, openssl can't write one.
+
+    The format is in sun.security.provider.JavaKeyStore: a head, the entry, and a checksum.
+    """
+
+    def text(words: str) -> bytes:
+        return struct.pack("!H", len(words)) + words.encode()
+
+    head = struct.pack("!III", 0xFEEDFEED, 2, 1)  # The sign of the format, its version, and one entry.
+    entry = struct.pack("!I", 2) + text(AUTHORITY) + struct.pack("!Q", int(time.time() * 1000))
+    entry += text("X.509") + struct.pack("!I", len(certificate)) + certificate
+    salt = JAVA_PASSWORD.encode("utf-16-be") + b"Mighty Aphrodite"
+    return head + entry + hashlib.sha1(salt + head + entry, usedforsecurity=False).digest()

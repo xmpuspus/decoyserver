@@ -2,7 +2,7 @@
 
 Your app must check two things: that a trusted authority signed the certificate, and that the certificate is for the name of your server. The word for it differs from library to library.
 
-I tested each row with wrongserver on 25 December 2026. The [full table](../survey/libraries.txt) shows what each fake server got, and you can [run it again](../survey/README.md).
+I tested each row with wrongserver on 25 December 2026. The [full table](../survey/libraries.txt) shows what each fake server got, and you can [run it again](../survey/README.md). The rows for `psql`, `mysql` and `curl` are in [the tests](../tests).
 
 ## Postgres
 

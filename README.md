@@ -19,7 +19,7 @@ wrongserver postgres -- psql '{url}?sslmode=require' -c 'select 1'
 
 It needs Python 3.10 or newer and the program `openssl`. It runs on macOS and Linux, and it doesn't install other packages.
 
-## Seven of nine popular apps gave up their password
+## Eight of nine popular apps gave up their password
 
 I set up nine open-source apps that people host themselves, and gave each one a made-up database password. Then a fake Postgres server took the place of the real one:
 
@@ -32,8 +32,10 @@ I set up nine open-source apps that people host themselves, and gave each one a 
 | Keycloak | `sslmode=require` | Yes |
 | Vaultwarden | `sslmode=require` | Yes |
 | Nextcloud installer | none | Yes, in plain text |
+| Umami | `sslmode=require` | Yes, at its second connection |
 | n8n | `SSL_ENABLED=true` | No |
-| Umami | `sslmode=require` | No |
+
+Umami shows why one test connection isn't enough. Its first connection checks the server. Then it starts another tool to update its tables, and that tool doesn't check.
 
 This isn't a bug in those apps. `require` works as [PostgreSQL documents it](https://www.postgresql.org/docs/current/libpq-ssl.html): it encrypts, and it doesn't check who has the other end. The setting that checks is `verify-full`.
 
@@ -50,7 +52,7 @@ Put `{url}` where your app reads the address of its server. wrongserver fills it
 | Separate settings | `DB_HOST='{host}' DB_PORT='{port}' DB_PASSWORD='{password}' wrongserver mysql -- php connect.php` |
 | A mail server | `wrongserver smtp -- python send.py '{host}' '{port}' '{user}' '{password}'` |
 
-Use a small command that connects, asks `select 1` and ends. wrongserver runs it 5 to 40 times, so don't use a payment job or a migration. If your command ignores the placeholders, it talks to your real server.
+Use a small command that connects, asks `select 1` and ends. wrongserver runs it about 6 times, or more if it opens several connections. So don't use a payment job. If your command ignores the placeholders, it talks to your real server.
 
 [The usage page](https://github.com/xmpuspus/wrongserver/blob/main/docs/usage.md) covers containers, fixed ports, JSON and pytest.
 

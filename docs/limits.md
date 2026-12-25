@@ -8,6 +8,8 @@ GOOD means that the right server got the login. It also means that each connecti
 - **Another port.** A mail program can be strict on port 465 and weak on port 587. Test each port with `--port`.
 - **Another command, computer or library version.** The same setting can mean something else there.
 - **A step that needs real data.** The right server doesn't have your data, so a later step may not run. The report tells you about such a question.
+- **A service in the background.** Your command can start a service that connects after the test. The tool can miss it, above all on macOS.
+- **A remembered certificate.** Some programs trust the first certificate that they see, as `ssh` does. The tool finds that only at the first connection.
 
 ## Attacks that wrongserver doesn't try
 

@@ -15,7 +15,7 @@ wrongserver has its own small Postgres, MySQL and mail servers. Your command tal
 
 The right server is the control. If your app can't log in there, the three fakes prove nothing, and the answer is STOP.
 
-## One check has up to 40 runs
+## One check runs your command several times
 
 1. wrongserver makes an authority, a password and four certificates. All of them are new for each check.
 2. The self-signed server goes first, because some programs remember the first certificate that they see.
@@ -25,7 +25,7 @@ The right server is the control. If your app can't log in there, the three fakes
 
 Some fakes get another turn after your command gets the test authority, because some programs connect only when they have one.
 
-That is why a simple command runs about 6 times, and a pool of 10 connections about 35 times.
+So a strict command with one connection runs 6 times, or 7 times for mail. Each further connection adds about 5 runs. If your app refuses the plain password, wrongserver tries other logins, and that adds more runs.
 
 ## It asks for the password as an attacker does
 
@@ -48,5 +48,7 @@ With channel binding, the answer works for one certificate only, and nobody can 
 A program can end and leave a child behind that connects a moment later. So wrongserver does three things:
 
 - It waits one second after your command ends.
-- It stops everything that your command started.
-- It looks for the made-up password in the list of processes. If a process still has it, the answer is STOP.
+- It stops your command and the programs that run with it. A service that leaves this group goes on.
+- It looks for the made-up password in the list of processes. If it finds one, the answer is STOP.
+
+On macOS, that list doesn't show everything, so [wrongserver can miss a service](limits.md#connections-that-wrongserver-didnt-see).

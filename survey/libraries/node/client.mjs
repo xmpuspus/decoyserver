@@ -36,13 +36,22 @@ const nodemailer = async (settings) => {
   await transport.sendMail({ from: 'a@server.test', to: 'b@server.test', text: 'x' })
 }
 
+const nodePg = async (settings) => {
+  const { default: pg } = await import('pg')
+  await new pg.Client(url + settings).connect()
+}
+
+const prismaClient = async (settings) => {
+  const { PrismaClient } = await import('./generated/client.ts')
+  const { PrismaPg } = await import('@prisma/adapter-pg')
+  const adapter = new PrismaPg({ connectionString: url + settings })
+  await new PrismaClient({ adapter }).$queryRaw`select 1`
+}
+
 const cases = {
-  'prisma-client-pg-require': async () => {
-    const { PrismaClient } = await import('./generated/client.ts')
-    const { PrismaPg } = await import('@prisma/adapter-pg')
-    const adapter = new PrismaPg({ connectionString: url + '?sslmode=require' })
-    await new PrismaClient({ adapter }).$queryRaw`select 1`
-  },
+  'prisma-client-pg-require': () => prismaClient('?sslmode=require'),
+  'prisma-client-pg-libpq': () => prismaClient('?sslmode=require&uselibpqcompat=true'),
+  'prisma-client-pg-fixed': () => prismaClient('?sslmode=verify-full'),
   'prisma-cli-pg-require': () => prismaCli('?sslmode=require'),
   'prisma-cli-pg-fixed': () => prismaCli(`?sslmode=require&sslaccept=strict&sslcert=${process.env.AUTHORITY}`),
   'typeorm-pg-ssl-true': async () => {
@@ -53,14 +62,9 @@ const cases = {
     const { Sequelize } = await import('sequelize')
     await new Sequelize(url + '?sslmode=require', { logging: false }).authenticate()
   },
-  'node-pg-require': async () => {
-    const { default: pg } = await import('pg')
-    await new pg.Client(url + '?sslmode=require').connect()
-  },
-  'node-pg-require-libpq': async () => {
-    const { default: pg } = await import('pg')
-    await new pg.Client(url + '?sslmode=require&uselibpqcompat=true').connect()
-  },
+  'node-pg-require': () => nodePg('?sslmode=require'),
+  'node-pg-require-libpq': () => nodePg('?sslmode=require&uselibpqcompat=true'),
+  'node-pg-fixed': () => nodePg('?sslmode=verify-full'),
   'drizzle-postgresjs-require': () => drizzle('?sslmode=require'),
   'drizzle-postgresjs-fixed': () => drizzle('?sslmode=verify-full'),
   'knex-mysql2-ssl': () => knexMysql({}),

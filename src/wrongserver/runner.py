@@ -107,6 +107,8 @@ class Run:
 
     def close(self) -> None:
         self._open = False
+        with contextlib.suppress(OSError):  # On Linux, a thread in accept() keeps the port after close().
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
         for talk in self.conversations:
             talk.close()
@@ -137,10 +139,8 @@ class Run:
         while self._open:
             try:
                 sock = self._listener.accept()[0]
-            except TimeoutError:
+            except OSError:  # Nobody came in time, or the command hung up before this.
                 continue
-            except OSError:
-                return
             right_first = len(self.conversations) < self.attempt.after
             self.conversations.append(
                 Conversation(
@@ -177,12 +177,17 @@ class Run:
         return True
 
     def _stop_command(self) -> None:
-        for stop in (signal.SIGTERM, signal.SIGKILL):
-            if not self._runs(stop):
-                return
-            limit = time.time() + SECONDS_TO_STOP
-            while time.time() < limit and self._runs():
-                time.sleep(0.05)
+        try:
+            self._end_with(signal.SIGTERM)
+        finally:  # A second Control-C ends that wait, and the command must end too.
+            self._end_with(signal.SIGKILL)
+
+    def _end_with(self, stop: signal.Signals) -> None:
+        limit = time.time() + SECONDS_TO_STOP
+        running = self._runs(stop)
+        while running and time.time() < limit:
+            time.sleep(0.05)
+            running = self._runs()
 
 
 def with_login(attempt: Attempt, login: int) -> Attempt:

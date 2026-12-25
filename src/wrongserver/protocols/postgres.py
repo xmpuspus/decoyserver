@@ -13,7 +13,7 @@ import secrets
 import struct
 
 from wrongserver.conversation import Conversation, Reached, Server
-from wrongserver.protocols.questions import answer
+from wrongserver.protocols.questions import answer, column_name
 
 CANCEL_REQUEST, SSL_REQUEST, GSS_REQUEST = 80877102, 80877103, 80877104
 PROTOCOL_3 = 3
@@ -21,6 +21,7 @@ ASK_PASSWORD, ASK_SASL, SASL_CONTINUE, SASL_FINAL = 3, 10, 11, 12
 READY = (b"Z", b"I")
 NUMBER, TEXT = 23, 25
 ITERATIONS = 4096
+VERSIONS = {b"server_version_num": b"170000", b"server_version": b"17.0", b"version": b"PostgreSQL 17.0"}
 
 Message = tuple[bytes, bytes]
 
@@ -120,8 +121,8 @@ def _answer_questions(talk: Conversation) -> None:
         if kind == b"X":
             return
         if kind in (b"Q", b"P"):
-            value = answer(talk, body, version=b"PostgreSQL 17.0")
-            columns = [] if value is None else [_column(NUMBER if value == b"1" else TEXT)]
+            value = answer(talk, body, VERSIONS)
+            columns = [] if value is None else [_column(column_name(body), NUMBER if value == b"1" else TEXT)]
         if kind == b"B" and value == b"1" and body.endswith(b"\0\1\0\1"):
             value = struct.pack("!i", 1)  # The command wants the number as four bytes.
 
@@ -145,5 +146,5 @@ def _answer_questions(talk: Conversation) -> None:
             _send(talk, *parameters, *(columns or [(b"n", b"")]))
 
 
-def _column(kind: int) -> Message:
-    return b"T", b"\0\1a\0" + struct.pack("!IHIhih", 0, 0, kind, -1, -1, 0)
+def _column(name: bytes, kind: int) -> Message:
+    return b"T", b"\0\1" + name + b"\0" + struct.pack("!IHIhih", 0, 0, kind, -1, -1, 0)

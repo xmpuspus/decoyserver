@@ -59,7 +59,9 @@ def test_the_app_table_matches_the_survey():
         assert (answer == "BAD") == (got == "Yes"), app
         assert ("PASSWORD" in cells[0]) == (got == "Yes"), app
         assert ("PASSWORD, plain" in cells[0]) == ("plain text" in detail), app
-    assert sum(got == "Yes" for _, got, _ in rows) == 7
+        assert ("PASSWORD, conn 2" in cells[0]) == ("second connection" in detail), app
+    assert sum(got == "Yes" for _, got, _ in rows) == 8
+    assert "## Eight of nine popular apps" in README
 
 
 def test_the_library_survey_matches_the_fixes_page():

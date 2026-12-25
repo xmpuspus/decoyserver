@@ -143,15 +143,22 @@ def _rows(control: Run, fakes: Sequence[Run]) -> Iterator[Row]:
         if not runs:
             continue
         run = max(runs, key=lambda run: run.reached)
-        plain = any(talk.reached is run.reached and not talk.encrypted for talk in run.own_conversations)
-        yield Row(server, run.reached, not plain, run.attempt.after + 1)
+        worst = [
+            (number, talk)
+            for number, talk in enumerate(run.conversations, 1)
+            if talk.server is server and talk.reached is run.reached
+        ]
+        plain = any(not talk.encrypted for _, talk in worst)
+        # A refusal belongs to all connections of a run, and a leak belongs to one of them.
+        number = worst[0][0] if run.reached >= Reached.MAIL else run.attempt.after + 1
+        yield Row(server, run.reached, not plain, number)
 
 
 def _notes_for_bad(lab: Lab, leaks: Sequence[Run]) -> Iterator[str]:
     first = [run for run in leaks if not run.attempt.after]
     servers = {run.server for run in first}
-    encrypts_only = Server.SELF_SIGNED in servers and Server.NO_ENCRYPTION not in servers
-    if lab.protocol.name == "postgres" and encrypts_only:
+    accepts_all = any(run.server is Server.SELF_SIGNED and not run.attempt.lookalike for run in first)
+    if lab.protocol.name == "postgres" and accepts_all and Server.NO_ENCRYPTION not in servers:
         yield REQUIRE
     if servers == {Server.OTHER_NAME} and len(first) == len(leaks):
         yield ONE_AUTHORITY

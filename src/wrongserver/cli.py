@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import textwrap
+import traceback
 from collections.abc import Sequence
 from types import FrameType
 from typing import NoReturn, TextIO
@@ -27,8 +28,8 @@ examples:
   DATABASE_URL='{url}' wrongserver postgres -- python connect.py
   wrongserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} -e 'select 1'
 
-wrongserver runs your own command 5 to 40 times. Each time, another server answers it on 127.0.0.1:
-the right one, or one of three fakes. The password is made up.
+wrongserver runs your own command about 6 times, or more if it opens several connections. Each time,
+another server answers it on 127.0.0.1: the right one, or one of three fakes. The password is made up.
 
 Write these in the command, or in an environment variable:
   {url}                    the whole address, with the user and the password
@@ -60,6 +61,7 @@ SAYS = {
 RED, GREEN, YELLOW, DIM, BOLD = "31", "32", "33", "2", "1"
 COLORS = {Answer.GOOD: GREEN, Answer.BAD: RED, Answer.STOP: YELLOW}
 NARROWEST, WIDEST = 40, 88
+ISSUES = "https://github.com/xmpuspus/wrongserver/issues"
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -79,15 +81,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
     except CannotStart as error:
         progress.clear()
-        if options.json:
-            stopped = {"answer": "STOP", "protocol": options.protocol, "reason": str(error)}
-            print(json.dumps(stopped, indent=2))
-        else:
-            print(f"STOP  {error}", file=sys.stderr)
-        return Answer.STOP.exit_code
+        return _stop(options, str(error))
     except KeyboardInterrupt:
         progress.clear()
         return 130
+    except Exception:  # Python would end with exit code 1, and here that means BAD.
+        progress.clear()
+        traceback.print_exc()
+        return _stop(options, f"wrongserver has a fault. Please report it: {ISSUES}")
     progress.clear()
 
     if options.json:
@@ -95,6 +96,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
     else:
         _print(report, options.show_output, _Paint(sys.stdout))
     return report.answer.exit_code
+
+
+def _stop(options: argparse.Namespace, reason: str) -> int:
+    if options.json:
+        print(json.dumps({"answer": "STOP", "protocol": options.protocol, "reason": reason}, indent=2))
+    else:
+        print(f"STOP  {reason}", file=sys.stderr)
+    return Answer.STOP.exit_code
 
 
 def _leave(number: int, frame: FrameType | None) -> NoReturn:
