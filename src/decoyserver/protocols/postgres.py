@@ -12,8 +12,8 @@ import hmac
 import secrets
 import struct
 
-from wrongserver.conversation import Conversation, Reached, Server
-from wrongserver.protocols.questions import answer, column_name
+from decoyserver.conversation import Conversation, Reached, Server
+from decoyserver.protocols.questions import answer, column_name
 
 CANCEL_REQUEST, SSL_REQUEST, GSS_REQUEST = 80877102, 80877103, 80877104
 PROTOCOL_3 = 3

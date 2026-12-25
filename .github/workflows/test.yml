@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      WRONGSERVER_NEED_ALL: 1
+      DECOYSERVER_NEED_ALL: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,8 +77,8 @@ jobs:
       - run: |
           docker run --rm -v "$PWD:/repo:ro" python:3.13-slim sh -ec '
             pip install --quiet --root-user-action=ignore /repo/dist/*.whl
-            wrongserver --version
-            client() { wrongserver "$1" -- python /repo/tests/programs/"$2"_client.py {host} {port} {password} "$3"; }
+            decoyserver --version
+            client() { decoyserver "$1" -- python /repo/tests/programs/"$2"_client.py {host} {port} {password} "$3"; }
             client postgres postgres strict
             client mysql mysql strict
             code=0

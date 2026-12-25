@@ -17,9 +17,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from wrongserver.certificates import Certificates
-from wrongserver.conversation import Attempt, Conversation, Reached, Server
-from wrongserver.protocols import Protocol
+from decoyserver.certificates import Certificates
+from decoyserver.conversation import Attempt, Conversation, Reached, Server
+from decoyserver.protocols import Protocol
 
 LOOPBACK = "127.0.0.1"
 USER, DATABASE = "app", "db"

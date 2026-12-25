@@ -14,21 +14,21 @@ from collections.abc import Sequence
 from types import FrameType
 from typing import NoReturn, TextIO
 
-import wrongserver
-from wrongserver.check import CannotStart, check
-from wrongserver.conversation import Reached, Server
-from wrongserver.protocols import PROTOCOLS
-from wrongserver.verdict import DOCS, SERVER_NAMES, Answer, Report, Row
+import decoyserver
+from decoyserver.check import CannotStart, check
+from decoyserver.conversation import Reached, Server
+from decoyserver.protocols import PROTOCOLS
+from decoyserver.verdict import DOCS, SERVER_NAMES, Answer, Report, Row
 
-USAGE = "wrongserver [options] {postgres,mysql,smtp} -- COMMAND"
+USAGE = "decoyserver [options] {postgres,mysql,smtp} -- COMMAND"
 DESCRIPTION = "Find out if your app gives its password to a fake server."
 MANUAL = """\
 examples:
-  wrongserver postgres -- psql '{url}?sslmode=require' -c 'select 1'
-  DATABASE_URL='{url}' wrongserver postgres -- python connect.py
-  wrongserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} -e 'select 1'
+  decoyserver postgres -- psql '{url}?sslmode=require' -c 'select 1'
+  DATABASE_URL='{url}' decoyserver postgres -- python connect.py
+  decoyserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} -e 'select 1'
 
-wrongserver runs your own command about 6 times, or more if it opens several connections. Each time,
+decoyserver runs your own command about 6 times, or more if it opens several connections. Each time,
 another server answers it on 127.0.0.1: the right one, or one of three fakes. The password is made up.
 
 Write these in the command, or in an environment variable:
@@ -61,7 +61,7 @@ SAYS = {
 RED, GREEN, YELLOW, DIM, BOLD = "31", "32", "33", "2", "1"
 COLORS = {Answer.GOOD: GREEN, Answer.BAD: RED, Answer.STOP: YELLOW}
 NARROWEST, WIDEST = 40, 88
-ISSUES = "https://github.com/xmpuspus/wrongserver/issues"
+ISSUES = "https://github.com/xmpuspus/decoyserver/issues"
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -88,7 +88,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except Exception:  # Python would end with exit code 1, and here that means BAD.
         progress.clear()
         traceback.print_exc()
-        return _stop(options, f"wrongserver has a fault. Please report it: {ISSUES}")
+        return _stop(options, f"decoyserver has a fault. Please report it: {ISSUES}")
     progress.clear()
 
     if options.json:
@@ -113,7 +113,7 @@ def _leave(number: int, frame: FrameType | None) -> NoReturn:
 def _parse(words: list[str]) -> tuple[argparse.Namespace, list[str]]:
     cut = words.index("--") if "--" in words else len(words)
     parser = argparse.ArgumentParser(
-        prog="wrongserver",
+        prog="decoyserver",
         usage=USAGE,
         description=DESCRIPTION,
         epilog=MANUAL,
@@ -129,7 +129,7 @@ def _parse(words: list[str]) -> tuple[argparse.Namespace, list[str]]:
         action="store_true",
         help="after a STOP, print the last lines of your command. They can hold a real password",
     )
-    parser.add_argument("--version", action="version", version=f"wrongserver {wrongserver.__version__}")
+    parser.add_argument("--version", action="version", version=f"decoyserver {decoyserver.__version__}")
     options = parser.parse_args(words[:cut])
     command = words[cut + 1 :]
     if not command:

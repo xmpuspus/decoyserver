@@ -12,13 +12,13 @@ permissions:
   contents: read
 
 jobs:
-  wrongserver:
+  decoyserver:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
       - run: npm ci
-      - run: pipx run wrongserver==0.1.0 postgres -- node connect.js
+      - run: pipx run decoyserver==0.1.0 postgres -- node connect.js
         env:
           DATABASE_URL: "{url}?sslmode=verify-full"
 ```
@@ -31,8 +31,8 @@ The step fails for BAD and for STOP. A strict command with one connection takes 
 database login:
   image: python:3.13
   script:
-    - pip install wrongserver==0.1.0 -r requirements.txt
-    - DATABASE_URL='{url}' wrongserver postgres -- python connect.py
+    - pip install decoyserver==0.1.0 -r requirements.txt
+    - DATABASE_URL='{url}' decoyserver postgres -- python connect.py
 ```
 
 ## pytest
@@ -40,7 +40,7 @@ database login:
 ```python
 import sys
 
-from wrongserver import Answer, check
+from decoyserver import Answer, check
 
 
 def test_the_app_checks_its_database():

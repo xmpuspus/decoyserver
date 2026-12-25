@@ -24,7 +24,7 @@ jobs:
         with:
           enable-cache: false
       - run: uv sync --locked
-      - run: test "v$(uv run python -c 'import wrongserver; print(wrongserver.__version__)')" = "$TAG"
+      - run: test "v$(uv run python -c 'import decoyserver; print(decoyserver.__version__)')" = "$TAG"
       - run: uv run pytest -n 8
       - run: uv build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

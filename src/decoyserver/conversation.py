@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from wrongserver.certificates import Certificates
+from decoyserver.certificates import Certificates
 
 TLS_HANDSHAKE = b"\x16"
 

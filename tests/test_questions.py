@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from wrongserver.protocols.postgres import VERSIONS as POSTGRES_VERSIONS
-from wrongserver.protocols.questions import answer, column_name, reads_own_table
+from decoyserver.protocols.postgres import VERSIONS as POSTGRES_VERSIONS
+from decoyserver.protocols.questions import answer, column_name, reads_own_table
 
 SEQUELIZE = b"""WITH ranges AS (  SELECT pg_range.rngtypid, pg_type.typname AS rngtypname
   FROM pg_range LEFT OUTER JOIN pg_type ON pg_type.oid = pg_range.rngtypid)

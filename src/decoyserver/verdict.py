@@ -7,11 +7,11 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from wrongserver.conversation import Reached, Server
-from wrongserver.runner import LOOPBACK, Lab, Run, is_in_a_process
+from decoyserver.conversation import Reached, Server
+from decoyserver.runner import LOOPBACK, Lab, Run, is_in_a_process
 
 MOST_CONNECTIONS = 10
-DOCS = "https://github.com/xmpuspus/wrongserver/blob/main/docs"
+DOCS = "https://github.com/xmpuspus/decoyserver/blob/main/docs"
 
 
 class Answer(enum.Enum):
@@ -92,7 +92,7 @@ ONLY_LOOPBACK = (
 )
 FOREIGN = (
     "The password that arrived is not the made-up one, so your command reads it from another place. "
-    "It stayed on this computer, and wrongserver did not keep it."
+    "It stayed on this computer, and decoyserver did not keep it."
 )
 LIMITS = (
     "GOOD covers only the connections that I saw, and not an address that your app takes from another place."

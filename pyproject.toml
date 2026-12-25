@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "wrongserver"
+name = "decoyserver"
 dynamic = ["version"]
 description = "Find out if your app gives its database or mail password to a fake server."
 readme = "README.md"
@@ -33,22 +33,22 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/xmpuspus/wrongserver"
-Documentation = "https://github.com/xmpuspus/wrongserver/tree/main/docs"
-Changelog = "https://github.com/xmpuspus/wrongserver/blob/main/CHANGELOG.md"
-Issues = "https://github.com/xmpuspus/wrongserver/issues"
+Homepage = "https://github.com/xmpuspus/decoyserver"
+Documentation = "https://github.com/xmpuspus/decoyserver/tree/main/docs"
+Changelog = "https://github.com/xmpuspus/decoyserver/blob/main/CHANGELOG.md"
+Issues = "https://github.com/xmpuspus/decoyserver/issues"
 
 [project.scripts]
-wrongserver = "wrongserver.cli:main"
+decoyserver = "decoyserver.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-xdist>=3.8", "ruff>=0.14", "mypy>=1.18"]
 
 [tool.hatch.version]
-path = "src/wrongserver/__init__.py"
+path = "src/decoyserver/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/wrongserver"]
+packages = ["src/decoyserver"]
 
 [tool.hatch.build.targets.sdist]
 include = ["/src", "/tests", "/docs", "/survey", "/assets", "/*.md", "/LICENSE"]

@@ -1,6 +1,6 @@
 # What popular apps and libraries do with a fake server
 
-I ran these tests on 25 December 2026 with wrongserver 0.1.0. All passwords were made up, and the containers couldn't reach the internet.
+I ran these tests on 25 December 2026 with decoyserver 0.1.0. All passwords were made up, and the containers couldn't reach the internet.
 
 | Table | Content |
 |---|---|

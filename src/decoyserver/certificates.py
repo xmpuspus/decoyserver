@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from wrongserver.conversation import Server
+    from decoyserver.conversation import Server
 
 AUTHORITY = "test-authority"
 JAVA_PASSWORD = "changeit"  # The usual one. It protects a public certificate, so it is not a secret.

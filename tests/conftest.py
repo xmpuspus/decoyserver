@@ -37,12 +37,12 @@ def program(name: str, *case: str) -> list[str]:
 
 
 @pytest.fixture
-def wrongserver(tmp_path):
+def decoyserver(tmp_path):
     """Run the tool, and check that it never prints the made-up password."""
 
     def run(protocol, command, *options, env=None, timeout=400):
         done = subprocess.run(
-            [sys.executable, "-m", "wrongserver", protocol, *options, "--", *command],
+            [sys.executable, "-m", "decoyserver", protocol, *options, "--", *command],
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -61,6 +61,6 @@ def psql():
         version = subprocess.run([path, "--version"], capture_output=True, text=True).stdout
         if int(re.search(r"(\d+)", version)[1]) >= 17:  # The first one with sslnegotiation=direct.
             return path
-    if os.environ.get("WRONGSERVER_NEED_ALL"):
+    if os.environ.get("DECOYSERVER_NEED_ALL"):
         pytest.fail("this run must have psql 17 or newer")
     pytest.skip("needs psql 17 or newer")

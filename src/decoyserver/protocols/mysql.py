@@ -8,8 +8,8 @@ from __future__ import annotations
 import secrets
 import struct
 
-from wrongserver.conversation import Conversation, Reached, Server
-from wrongserver.protocols.questions import answer
+from decoyserver.conversation import Conversation, Reached, Server
+from decoyserver.protocols.questions import answer
 
 VERSION = b"8.4.3"
 PLUGIN = b"caching_sha2_password"

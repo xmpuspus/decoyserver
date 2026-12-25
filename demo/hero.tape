@@ -11,12 +11,12 @@ Sleep 1s
 Show
 
 Sleep 500ms
-Type "wrongserver postgres -- psql '{url}?sslmode=require' -c 'select 1'"
+Type "decoyserver postgres -- psql '{url}?sslmode=require' -c 'select 1'"
 Sleep 400ms
 Enter
 Wait+Screen@60s /fixes.md/
 Sleep 4s
-Type "wrongserver postgres -- psql '{url}?sslmode=verify-full' -c 'select 1'"
+Type "decoyserver postgres -- psql '{url}?sslmode=verify-full' -c 'select 1'"
 Sleep 400ms
 Enter
 Wait+Screen@60s /limits.md/

@@ -11,11 +11,11 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from wrongserver.certificates import Certificates
-from wrongserver.conversation import FAKES, Attempt, Reached, Server
-from wrongserver.protocols import PROTOCOLS, Protocol
-from wrongserver.runner import LOOPBACK, Lab, Run, with_login
-from wrongserver.verdict import MOST_CONNECTIONS, Report, judge
+from decoyserver.certificates import Certificates
+from decoyserver.conversation import FAKES, Attempt, Reached, Server
+from decoyserver.protocols import PROTOCOLS, Protocol
+from decoyserver.runner import LOOPBACK, Lab, Run, with_login
+from decoyserver.verdict import MOST_CONNECTIONS, Report, judge
 
 DOCKER_HOST = "host.docker.internal"  # Docker's name for this computer, seen from a container.
 CONNECTIONS_WITHOUT_END = 2  # A command that never ends can't get GOOD, so two are enough.
@@ -53,12 +53,12 @@ def check(
     if not command:
         raise ValueError("the command is empty")
     if os.name != "posix":
-        raise CannotStart("wrongserver runs on macOS and Linux. On Windows, use it inside WSL.")
+        raise CannotStart("decoyserver runs on macOS and Linux. On Windows, use it inside WSL.")
     if not shutil.which("openssl"):
-        raise CannotStart("wrongserver needs the program openssl to make its test certificates.")
+        raise CannotStart("decoyserver needs the program openssl to make its test certificates.")
     _check_host(host)
 
-    with tempfile.TemporaryDirectory(prefix="wrongserver-") as folder:
+    with tempfile.TemporaryDirectory(prefix="decoyserver-") as folder:
         try:
             certificates = Certificates(folder, host)
         except subprocess.CalledProcessError as error:

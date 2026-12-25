@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from wrongserver.conversation import Conversation
-from wrongserver.protocols import mysql, postgres, smtp
+from decoyserver.conversation import Conversation
+from decoyserver.protocols import mysql, postgres, smtp
 
 
 @dataclass(frozen=True)

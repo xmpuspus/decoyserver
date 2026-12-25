@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-import wrongserver
-from wrongserver import cli
-from wrongserver.conversation import Reached
-from wrongserver.protocols import PROTOCOLS
+import decoyserver
+from decoyserver import cli
+from decoyserver.conversation import Reached
+from decoyserver.protocols import PROTOCOLS
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = [ROOT / name for name in ("README.md", "SECURITY.md", "CONTRIBUTING.md", "survey/README.md")]
 PAGES += sorted((ROOT / "docs").glob("*.md"))
 TEXT = {page: page.read_text() for page in PAGES}
 README = TEXT[ROOT / "README.md"]
-GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/xmpuspus/wrongserver/(\S*)")
+GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/xmpuspus/decoyserver/(\S*)")
 
 
 def survey(name):
@@ -26,9 +26,9 @@ def survey(name):
 
 
 def test_one_version_everywhere():
-    assert f"## {wrongserver.__version__}\n" in (ROOT / "CHANGELOG.md").read_text()
+    assert f"## {decoyserver.__version__}\n" in (ROOT / "CHANGELOG.md").read_text()
     for page, text in TEXT.items():
-        assert set(re.findall(r"wrongserver==([\d.]+)", text)) <= {wrongserver.__version__}, page.name
+        assert set(re.findall(r"decoyserver==([\d.]+)", text)) <= {decoyserver.__version__}, page.name
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
@@ -77,7 +77,7 @@ def test_the_library_survey_matches_the_fixes_page():
 def test_every_option_is_documented():
     usage = TEXT[ROOT / "docs/usage.md"]
     shown = subprocess.run(
-        [sys.executable, "-m", "wrongserver", "--help"], capture_output=True, text=True
+        [sys.executable, "-m", "decoyserver", "--help"], capture_output=True, text=True
     ).stdout
     options = set(re.findall(r"--[a-z][a-z-]+", shown.split("examples:")[0])) - {"--help"}
     assert options == set(re.findall(r"^\| `(--[a-z-]+)", usage, re.M))
@@ -87,7 +87,7 @@ def test_every_option_is_documented():
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
 def test_documented_commands_are_valid(page):
-    for line in re.findall(r"wrongserver(?:==[\d.]+)? ((?:postgres|mysql|smtp)\b[^`\n]*)", TEXT[page]):
+    for line in re.findall(r"decoyserver(?:==[\d.]+)? ((?:postgres|mysql|smtp)\b[^`\n]*)", TEXT[page]):
         options, dashes, command = line.partition(" --")
         while dashes and not command.startswith((" ", "\n")) and command:
             more, dashes, command = command.partition(" --")

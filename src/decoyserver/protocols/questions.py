@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-from wrongserver.conversation import Conversation
+from decoyserver.conversation import Conversation
 
 START = rb"(^|\0)\s*"  # Postgres puts the name of a prepared statement and a zero byte first.
 

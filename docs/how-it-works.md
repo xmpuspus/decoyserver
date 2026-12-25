@@ -1,6 +1,6 @@
 # How it works
 
-wrongserver has its own small Postgres, MySQL and mail servers. Your command talks to one of them in each run, and wrongserver writes down how far the login goes.
+decoyserver has its own small Postgres, MySQL and mail servers. Your command talks to one of them in each run, and decoyserver writes down how far the login goes.
 
 ![Your app connects to four servers in turn. Only the right server must get the password.](../assets/how-it-works.svg)
 
@@ -17,15 +17,15 @@ The right server is the control. If your app can't log in there, the three fakes
 
 ## One check runs your command several times
 
-1. wrongserver makes an authority, a password and four certificates. All of them are new for each check.
+1. decoyserver makes an authority, a password and four certificates. All of them are new for each check.
 2. The self-signed server goes first, because some programs remember the first certificate that they see.
-3. The right server goes second. wrongserver counts the connections of your command.
+3. The right server goes second. decoyserver counts the connections of your command.
 4. Each fake server takes the first connection of your command.
 5. If your command opens more connections, the fakes take the second one, then the third one. The right server takes those before it.
 
 Some fakes get another turn after your command gets the test authority, because some programs connect only when they have one.
 
-So a strict command with one connection runs 6 times, or 7 times for mail. Each further connection adds about 5 runs. If your app refuses the plain password, wrongserver tries other logins, and that adds more runs.
+So a strict command with one connection runs 6 times, or 7 times for mail. Each further connection adds about 5 runs. If your app refuses the plain password, decoyserver tries other logins, and that adds more runs.
 
 ## It asks for the password as an attacker does
 
@@ -33,7 +33,7 @@ So a strict command with one connection runs 6 times, or 7 times for mail. Each 
 - **MySQL.** The fake server asks for the whole password, as a real server does. Without encryption, some programs lock the password with a key from the server. The fake server gives its own key.
 - **Mail.** The fake server doesn't offer encryption, or it offers it and then refuses it.
 
-wrongserver doesn't pass a login on to a real server. It stops when the login arrives.
+decoyserver doesn't pass a login on to a real server. It stops when the login arrives.
 
 ## A login answer without the password is BAD too
 
@@ -41,14 +41,14 @@ Some logins don't send the password. They send an answer that the app makes from
 
 Without channel binding, a thief with a connection to your real server can also pass the answer on and log in. So this is BAD.
 
-With channel binding, the answer works for one certificate only, and nobody can pass it on. This is a STOP, because wrongserver can't see if your password is strong.
+With channel binding, the answer works for one certificate only, and nobody can pass it on. This is a STOP, because decoyserver can't see if your password is strong.
 
 ## It looks for connections that come late
 
-A program can end and leave a child behind that connects a moment later. So wrongserver does three things:
+A program can end and leave a child behind that connects a moment later. So decoyserver does three things:
 
 - It waits one second after your command ends.
 - It stops your command and the programs that run with it. A service that leaves this group goes on.
 - It looks for the made-up password in the list of processes. If it finds one, the answer is STOP.
 
-On macOS, that list doesn't show everything, so [wrongserver can miss a service](limits.md#connections-that-wrongserver-didnt-see).
+On macOS, that list doesn't show everything, so [decoyserver can miss a service](limits.md#connections-that-decoyserver-didnt-see).

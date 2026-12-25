@@ -132,28 +132,28 @@ def as_words(command):
 
 @cases(POSTGRES)
 @pytest.mark.usefixtures("psql")
-def test_postgres(wrongserver, own_files, answer, command):
-    result = wrongserver("postgres", as_words(command), "--show-output", env=own_files)
+def test_postgres(decoyserver, own_files, answer, command):
+    result = decoyserver("postgres", as_words(command), "--show-output", env=own_files)
     assert result.answer == answer, result.out + result.err
 
 
 @cases(SHORT_LIMIT)
 @pytest.mark.usefixtures("psql")
-def test_postgres_with_a_short_limit(wrongserver, answer, command):
-    result = wrongserver("postgres", as_words(command), "--timeout", "6")
+def test_postgres_with_a_short_limit(decoyserver, answer, command):
+    result = decoyserver("postgres", as_words(command), "--timeout", "6")
     assert result.answer == answer, result.out + result.err
 
 
 @cases(MAIL)
-def test_mail(wrongserver, answer, command):
-    result = wrongserver("smtp", as_words(command), "--show-output")
+def test_mail(decoyserver, answer, command):
+    result = decoyserver("smtp", as_words(command), "--show-output")
     assert result.answer == answer, result.out + result.err
 
 
 @pytest.mark.usefixtures("psql")
-def test_an_address_from_another_place_stays_invisible(wrongserver):
+def test_an_address_from_another_place_stays_invisible(decoyserver):
     """This is a documented limit: GOOD covers only the connections that the tool saw."""
     elsewhere = "psql 'postgresql://app:x@127.0.0.1:9/db?sslmode=disable&connect_timeout=2' -c 'select 1'"
-    result = wrongserver("postgres", as_words(f"{STRICT}; {elsewhere}; true"), "--json")
+    result = decoyserver("postgres", as_words(f"{STRICT}; {elsewhere}; true"), "--json")
     assert result.answer == "GOOD"
     assert "an address that your app takes from another place" in result.json["notes"][0]

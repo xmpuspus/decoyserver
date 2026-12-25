@@ -31,7 +31,7 @@ HOST = "host.docker.internal" if ON_A_MAC else "127.0.0.1"
         pytest.param("STOP", FULL.replace("/ca.pem", "/etc/hosts"), id="a wrong file for the authority"),
     ],
 )
-def test_mysql(wrongserver, answer, command):
+def test_mysql(decoyserver, answer, command):
     container = ["docker", "run", "--rm", "--init", *NETWORK, "-v", "{ca}:/ca.pem:ro", "--entrypoint", "sh"]
-    result = wrongserver("mysql", [*container, "mysql:8.4", "-c", command], "--host", HOST, "--show-output")
+    result = decoyserver("mysql", [*container, "mysql:8.4", "-c", command], "--host", HOST, "--show-output")
     assert result.answer == answer, result.out + result.err

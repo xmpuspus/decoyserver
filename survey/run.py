@@ -1,4 +1,4 @@
-"""Test popular apps and libraries with wrongserver, and write a table.
+"""Test popular apps and libraries with decoyserver, and write a table.
 
 python3 survey/run.py apps               nine apps, about 15 minutes
 python3 survey/run.py libraries          setups from common guides, about 10 minutes
@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 SURVEY = Path(__file__).resolve().parent
-LAB = "wrongserver-survey"
+LAB = "decoyserver-survey"
 HOST = "server.test"
 AT_THE_SAME_TIME = 4
 CELL = 20

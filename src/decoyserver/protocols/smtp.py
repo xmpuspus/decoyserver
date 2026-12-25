@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 import select
 
-from wrongserver.conversation import Conversation, Reached, Server
+from decoyserver.conversation import Conversation, Reached, Server
 
 SECONDS_BEFORE_GREETING = 2
 
@@ -17,7 +17,7 @@ def speak(talk: Conversation) -> None:
     # A program that starts with encryption speaks first. The others wait for a greeting.
     if select.select([talk.sock], [], [], SECONDS_BEFORE_GREETING)[0] and talk.starts_with_tls():
         talk.start_tls()
-    _say(talk, b"220 wrongserver ESMTP")
+    _say(talk, b"220 decoyserver ESMTP")
     while True:
         words = _line(talk).split() or [b""]
         word = words[0].upper()
@@ -64,7 +64,7 @@ def _line(talk: Conversation) -> bytes:
 
 def _abilities(talk: Conversation) -> bytes:
     fake_without_encryption = talk.server is Server.NO_ENCRYPTION
-    lines = [b"wrongserver"]
+    lines = [b"decoyserver"]
     if talk.tls or fake_without_encryption:
         lines.append(b"AUTH PLAIN LOGIN")
     if not talk.tls and (not fake_without_encryption or talk.attempt.refuses_starttls):

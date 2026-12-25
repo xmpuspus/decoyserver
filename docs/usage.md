@@ -1,17 +1,17 @@
 # Usage
 
 ```text
-wrongserver [options] {postgres,mysql,smtp} -- COMMAND
+decoyserver [options] {postgres,mysql,smtp} -- COMMAND
 ```
 
-wrongserver starts your command about 6 times, and [more often if it opens several connections](how-it-works.md#one-check-runs-your-command-several-times). Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
+decoyserver starts your command about 6 times, and [more often if it opens several connections](how-it-works.md#one-check-runs-your-command-several-times). Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
 
 ## Use a command that only connects
 
 Choose a command that connects, asks `select 1` and ends. Three kinds of commands cause trouble:
 
 - **A command with side effects.** Each run repeats them, so don't test a payment job or a migration.
-- **A web server.** It never ends, so wrongserver can find a leak in it but can't say GOOD.
+- **A web server.** It never ends, so decoyserver can find a leak in it but can't say GOOD.
 - **A command that reads your tables.** The right server doesn't have your data, so the answer is STOP.
 
 A small script is often the best choice. It must use the same library and the same settings as your app:
@@ -26,7 +26,7 @@ with psycopg.connect(os.environ["DATABASE_URL"] + "?sslmode=verify-full") as con
 ```
 
 ```sh
-DATABASE_URL='{url}' wrongserver postgres -- python connect.py
+DATABASE_URL='{url}' decoyserver postgres -- python connect.py
 ```
 
 ## Put the address where your app reads it
@@ -46,7 +46,7 @@ Put the words in single quotes, so that your shell leaves them alone. `${host}` 
 
 ## Your app must trust the test authority
 
-The right server has a certificate from a test authority. wrongserver tells your command to trust it with these environment variables:
+The right server has a certificate from a test authority. decoyserver tells your command to trust it with these environment variables:
 
 | Variable | Who reads it |
 |---|---|
@@ -58,18 +58,18 @@ The right server has a certificate from a test authority. wrongserver tells your
 If your app has a setting of its own for the authority, write `{ca}` there:
 
 ```sh
-wrongserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} \
+decoyserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} \
   --ssl-mode=VERIFY_IDENTITY --ssl-ca={ca} -e 'select 1'
 ```
 
-wrongserver doesn't change the certificates of your computer.
+decoyserver doesn't change the certificates of your computer.
 
 ## A fixed port for mail programs
 
 Many mail programs pick their encryption by the port number. For example, `secure: port === 465` is common in Node.js. Test such a program with its real port:
 
 ```sh
-sudo wrongserver smtp --port 465 -- node send.js
+sudo decoyserver smtp --port 465 -- node send.js
 ```
 
 Most systems let only root listen on a port below 1024. A container is a good place for this test.
@@ -79,15 +79,15 @@ Most systems let only root listen on a port below 1024. A container is a good pl
 Some apps skip encryption when the server is `127.0.0.1`. To test one, give another name of this computer:
 
 ```sh
-wrongserver postgres --host db.localhost -- node connect.js
+decoyserver postgres --host db.localhost -- node connect.js
 ```
 
-If your system doesn't know `db.localhost`, add `127.0.0.1 db.localhost` to `/etc/hosts`. wrongserver refuses a name that belongs to another computer.
+If your system doesn't know `db.localhost`, add `127.0.0.1 db.localhost` to `/etc/hosts`. decoyserver refuses a name that belongs to another computer.
 
 If your app runs in Docker Desktop, use `--host host.docker.internal`, and pass the authority into the container:
 
 ```sh
-wrongserver mysql --host host.docker.internal -- \
+decoyserver mysql --host host.docker.internal -- \
   docker run --rm -v '{ca}:/ca.pem:ro' mysql:8.4 \
   mysql -h {host} -P {port} -u {user} -p{password} --ssl-mode=VERIFY_IDENTITY --ssl-ca=/ca.pem -e 'select 1'
 ```
@@ -107,14 +107,14 @@ wrongserver mysql --host host.docker.internal -- \
 
 | Answer | Meaning | Exit code |
 |---|---|---|
-| GOOD | The right server got the login. Each connection that wrongserver saw refused the three fake servers | 0 |
+| GOOD | The right server got the login. Each connection that decoyserver saw refused the three fake servers | 0 |
 | BAD | A fake server got the password, the mail, or a login answer that it can use | 1 |
-| STOP | wrongserver can't tell, and it says why | 2 |
+| STOP | decoyserver can't tell, and it says why | 2 |
 
 ## JSON
 
 ```sh
-wrongserver postgres --json -- psql '{url}?sslmode=require' -c 'select 1'
+decoyserver postgres --json -- psql '{url}?sslmode=require' -c 'select 1'
 ```
 
 ```json
@@ -146,7 +146,7 @@ The JSON never has the output of your command.
 ```python
 import sys
 
-from wrongserver import Answer, check
+from decoyserver import Answer, check
 
 
 def test_the_app_checks_its_database():
