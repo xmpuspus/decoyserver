@@ -1,0 +1,76 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wrongserver"
+dynamic = ["version"]
+description = "Find out if your app gives its database or mail password to a fake server."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Xavier Puspus" }]
+keywords = ["tls", "certificate", "postgres", "mysql", "smtp", "sslmode", "verify-full", "starttls", "security", "testing"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Database",
+  "Topic :: Security",
+  "Topic :: Software Development :: Testing",
+  "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/xmpuspus/wrongserver"
+Documentation = "https://github.com/xmpuspus/wrongserver/tree/main/docs"
+Changelog = "https://github.com/xmpuspus/wrongserver/blob/main/CHANGELOG.md"
+Issues = "https://github.com/xmpuspus/wrongserver/issues"
+
+[project.scripts]
+wrongserver = "wrongserver.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3.8", "ruff>=0.14", "mypy>=1.18"]
+
+[tool.hatch.version]
+path = "src/wrongserver/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wrongserver"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/survey", "/assets", "/*.md", "/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -m 'not tricks and not docker'" # Another -m on the command line wins.
+markers = [
+  "tricks: programs that try to fool the tool. They take minutes and need psql 17 or newer.",
+  "docker: the real mysql program in a container. They need Docker.",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/test_tricks.py" = ["E501"] # One row for each trick is easier to compare.
+
+[tool.mypy]
+files = ["src"]
+strict = true

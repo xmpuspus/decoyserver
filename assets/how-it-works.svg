@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 520" role="img" aria-labelledby="title text" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">Your app connects to four servers in turn</title>
+  <desc id="text">The right server gets the password from every app. A safe app hangs up on the three fake servers. An app that does not check gives them the password too.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#14263D"/>
+    </marker>
+  </defs>
+  <rect width="1080" height="520" rx="14" fill="#F8F3EA"/>
+
+  <g fill="#6B6254" font-size="17">
+    <text x="60" y="52">Your command</text>
+    <text x="392" y="52">The server that answers on 127.0.0.1</text>
+    <text x="838" y="52">What a safe app does</text>
+  </g>
+
+  <rect x="60" y="192" width="210" height="136" rx="10" fill="#14263D"/>
+  <text x="165" y="250" fill="#F3EBDD" font-size="24" font-weight="600" text-anchor="middle">Your app</text>
+  <text x="165" y="282" fill="#C9D3DF" font-size="15" text-anchor="middle">made-up password</text>
+
+  <g fill="none" stroke="#14263D" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M270 236C330 236 326 121 384 121"/>
+    <path d="M270 251C330 251 326 226 384 226"/>
+    <path d="M270 270C330 270 326 331 384 331"/>
+    <path d="M270 285C330 285 326 436 384 436"/>
+  </g>
+
+  <g fill="#FFFFFF" stroke-width="2">
+    <rect x="392" y="78" width="420" height="86" rx="10" stroke="#3E7D5A"/>
+    <rect x="392" y="183" width="420" height="86" rx="10" stroke="#B5533C"/>
+    <rect x="392" y="288" width="420" height="86" rx="10" stroke="#B5533C"/>
+    <rect x="392" y="393" width="420" height="86" rx="10" stroke="#B5533C"/>
+  </g>
+  <g fill="#14263D" font-size="20" font-weight="600">
+    <text x="414" y="115">Right server</text>
+    <text x="414" y="220">Fake: self-signed certificate</text>
+    <text x="414" y="325">Fake: certificate for another name</text>
+    <text x="414" y="430">Fake: no encryption</text>
+  </g>
+  <g fill="#5A5347" font-size="16">
+    <text x="414" y="143">Right name, from an authority that you trust</text>
+    <text x="414" y="248">The server made it for itself</text>
+    <text x="414" y="353">From the right authority, for another server</text>
+    <text x="414" y="458">Says that it can't encrypt</text>
+  </g>
+
+  <g fill="#2F6B4A" font-size="20" font-weight="600">
+    <text x="838" y="128">logs in</text>
+    <text x="838" y="233">hangs up</text>
+    <text x="838" y="338">hangs up</text>
+    <text x="838" y="443">hangs up</text>
+  </g>
+</svg>

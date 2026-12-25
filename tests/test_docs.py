@@ -1,0 +1,95 @@
+"""The documents say what the code and the survey say."""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import wrongserver
+from wrongserver import cli
+from wrongserver.conversation import Reached
+from wrongserver.protocols import PROTOCOLS
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = [ROOT / name for name in ("README.md", "SECURITY.md", "CONTRIBUTING.md", "survey/README.md")]
+PAGES += sorted((ROOT / "docs").glob("*.md"))
+TEXT = {page: page.read_text() for page in PAGES}
+README = TEXT[ROOT / "README.md"]
+GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/xmpuspus/wrongserver/(\S*)")
+
+
+def survey(name):
+    lines = (ROOT / "survey" / name).read_text().splitlines()[2:]
+    return {line[:34].strip(): line[78:].split() for line in lines}
+
+
+def test_one_version_everywhere():
+    assert f"## {wrongserver.__version__}\n" in (ROOT / "CHANGELOG.md").read_text()
+    for page, text in TEXT.items():
+        assert set(re.findall(r"wrongserver==([\d.]+)", text)) <= {wrongserver.__version__}, page.name
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
+def test_links_to_this_repo_work(page):
+    targets = [
+        (page.parent / target.split("#")[0], target)
+        for target in re.findall(r"\]\((?!https?:|#)([^)]+)\)", TEXT[page])
+    ]
+    for path in re.findall(r"\((https://\S+?)\)", TEXT[page]):
+        inside = re.fullmatch(GITHUB, path)
+        if inside and re.match(r"(blob/|tree/)?main/", inside[1]):
+            target = re.sub(r"^(blob/|tree/)?main/", "", inside[1])
+            targets.append((ROOT / target.split("#")[0], target))
+    for path, target in targets:
+        assert path.exists(), target
+        if "#" in target:
+            headings = re.findall(r"^#+ (.+)$", path.read_text(), re.M)
+            anchors = {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
+            assert target.split("#")[1] in anchors, target
+
+
+def test_the_app_table_matches_the_survey():
+    measured = survey("apps.txt")
+    rows = re.findall(r"^\| ([\w ]+) \| (?:`\S+`|none) \| (Yes|No)\b(.*) \|$", README, re.M)
+    assert len(rows) == len(measured) == 9
+    for app, got, detail in rows:
+        answer, *cells = " ".join(measured[app.lower()]).split(" ", 1)
+        assert (answer == "BAD") == (got == "Yes"), app
+        assert ("PASSWORD" in cells[0]) == (got == "Yes"), app
+        assert ("PASSWORD, plain" in cells[0]) == ("plain text" in detail), app
+    assert sum(got == "Yes" for _, got, _ in rows) == 7
+
+
+def test_the_library_survey_matches_the_fixes_page():
+    measured = survey("libraries.txt")
+    assert f"{len(measured)} setups" in TEXT[ROOT / "survey/README.md"]
+    assert all(row[0] == "GOOD" for name, row in measured.items() if name.endswith("-fixed"))
+    assert all(row[0] == "BAD" for name, row in measured.items() if name.endswith("-default"))
+    assert [name for name, row in measured.items() if row[0] == "STOP"] == ["java-pg-ssl-true"]
+    assert measured["node-pg-require"][0] == "GOOD"
+    assert measured["node-pg-require-libpq"][0] == "BAD"
+
+
+def test_every_option_is_documented():
+    usage = TEXT[ROOT / "docs/usage.md"]
+    shown = subprocess.run(
+        [sys.executable, "-m", "wrongserver", "--help"], capture_output=True, text=True
+    ).stdout
+    options = set(re.findall(r"--[a-z][a-z-]+", shown.split("examples:")[0])) - {"--help"}
+    assert options == set(re.findall(r"^\| `(--[a-z-]+)", usage, re.M))
+    for reached in Reached:
+        assert f"`{reached.name.lower().replace('_', '-')}`" in usage
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
+def test_documented_commands_are_valid(page):
+    for line in re.findall(r"wrongserver(?:==[\d.]+)? ((?:postgres|mysql|smtp)\b[^`\n]*)", TEXT[page]):
+        options, dashes, command = line.partition(" --")
+        while dashes and not command.startswith((" ", "\n")) and command:
+            more, dashes, command = command.partition(" --")
+            options += " --" + more
+        assert dashes, f"{line} does not have --"
+        parsed, _ = cli._parse([*options.split(), "--", "true"])
+        assert parsed.protocol in PROTOCOLS

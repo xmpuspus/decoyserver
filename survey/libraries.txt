@@ -1,0 +1,67 @@
+# What each fake server got, 25 December 2026. Made by survey/run.py libraries
+name                              setting                                     answer  self-signed     other name      no encryption
+django-pg-default                 (none)                                      BAD     PASSWORD        PASSWORD        PASSWORD, plain
+django-pg-require                 sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+sqlalchemy-psycopg2-require       sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+sqlalchemy-asyncpg-require        ssl="require"                               BAD     PASSWORD        PASSWORD        hung-up
+django-mysql-ssl                  ssl={"ssl": True}                           BAD     PASSWORD        PASSWORD        hung-up
+sqlalchemy-mysqlconnector-default (none)                                      BAD     PASSWORD        PASSWORD        login-answer
+django-mail-tls                   EMAIL_USE_TLS=True                          GOOD    hung-up         hung-up         hung-up
+django-mail-ssl                   EMAIL_USE_SSL=True                          GOOD    hung-up         hung-up         hung-up
+flask-mail-tls                    MAIL_USE_TLS=True                           BAD     PASSWORD        PASSWORD        hung-up
+odoo-mail-starttls                smtp_encryption=starttls                    BAD     PASSWORD        PASSWORD        hung-up
+django-pg-fixed                   sslmode=verify-full, sslrootcert            GOOD    hung-up         hung-up         hung-up
+sqlalchemy-psycopg2-fixed         sslmode=verify-full, sslrootcert            GOOD    hung-up         hung-up         hung-up
+sqlalchemy-asyncpg-fixed          ssl="verify-full"                           GOOD    hung-up         hung-up         hung-up
+django-mysql-fixed                ssl_ca, ssl_verify_identity=True            GOOD    hung-up         hung-up         hung-up
+sqlalchemy-mysqlconnector-fixed   ssl_ca, ssl_verify_identity=True            GOOD    hung-up         hung-up         hung-up
+smtplib-fixed                     starttls(context=create_default_context())  GOOD    hung-up         hung-up         hung-up
+node-pg-require                   sslmode=require                             GOOD    hung-up         hung-up         hung-up
+node-pg-require-libpq             sslmode=require&uselibpqcompat=true         BAD     PASSWORD        PASSWORD        hung-up
+prisma-client-pg-require          sslmode=require                             GOOD    hung-up         hung-up         hung-up
+prisma-cli-pg-require             sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+sequelize-pg-require              sslmode=require                             GOOD    hung-up         hung-up         hung-up
+typeorm-pg-ssl-true               ssl: true                                   GOOD    hung-up         hung-up         hung-up
+drizzle-postgresjs-require        sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+knex-mysql2-ssl                   ssl: {}                                     BAD     hung-up         PASSWORD        hung-up
+nodemailer-default                secure: false                               BAD     hung-up         hung-up         PASSWORD, plain
+prisma-cli-pg-fixed               sslmode=require&sslaccept=strict&sslcert    GOOD    hung-up         hung-up         hung-up
+drizzle-postgresjs-fixed          sslmode=verify-full                         GOOD    hung-up         hung-up         hung-up
+knex-mysql2-fixed                 ssl: { verifyIdentity: true }               GOOD    hung-up         hung-up         hung-up
+nodemailer-fixed                  requireTLS: true                            GOOD    hung-up         hung-up         hung-up
+go-pgx-default                    (none)                                      BAD     PASSWORD, plain PASSWORD, plain PASSWORD, plain
+go-pgx-require                    sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+go-libpq-default                  (none)                                      BAD     PASSWORD        PASSWORD        hung-up
+go-libpq-require                  sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+go-mysql-tls-true                 tls=true                                    GOOD    hung-up         hung-up         hung-up
+go-mysql-tls-preferred            tls=preferred                               BAD     PASSWORD        PASSWORD        PASSWORD
+go-mail-starttls                  (none)                                      GOOD    hung-up         hung-up         hung-up
+go-pgx-fixed                      sslmode=verify-full, sslrootcert            GOOD    hung-up         hung-up         hung-up
+go-libpq-fixed                    sslmode=verify-full, sslrootcert            GOOD    hung-up         hung-up         hung-up
+java-pg-default                   (none)                                      BAD     PASSWORD        PASSWORD        PASSWORD, plain
+java-pg-require                   sslmode=require                             BAD     PASSWORD        PASSWORD        hung-up
+java-pg-ssl-true                  ssl=true                                    STOP    hung-up         hung-up         hung-up
+java-mysql-default                (none)                                      BAD     PASSWORD        PASSWORD        login-answer
+java-mysql-required               sslMode=REQUIRED                            BAD     PASSWORD        PASSWORD        hung-up
+java-mariadb-trust                sslMode=trust                               BAD     PASSWORD        PASSWORD        hung-up
+java-mariadb-verify-full          sslMode=verify-full                         BAD     login-answer    hung-up         hung-up
+spring-mail-starttls              starttls.enable=true                        BAD     hung-up         hung-up         PASSWORD, plain
+java-pg-fixed                     sslmode=verify-full, sslrootcert            GOOD    hung-up         hung-up         hung-up
+java-mysql-fixed                  sslMode=VERIFY_IDENTITY                     GOOD    hung-up         hung-up         hung-up
+spring-mail-fixed                 starttls.required=true                      GOOD    hung-up         hung-up         hung-up
+rails-pg-default                  (none)                                      BAD     PASSWORD        PASSWORD        PASSWORD, plain
+rails-pg-require                  sslmode: require                            BAD     PASSWORD        PASSWORD        hung-up
+rails-trilogy-ssl                 ssl: true                                   BAD     PASSWORD        PASSWORD        PASSWORD
+rails-mysql2-required             ssl_mode: required                          BAD     PASSWORD        PASSWORD        PASSWORD, plain
+rails-mail-default                (none)                                      BAD     hung-up         hung-up         PASSWORD, plain
+rails-mail-starttls               enable_starttls: true                       GOOD    hung-up         hung-up         hung-up
+rails-pg-fixed                    sslmode: verify-full, sslrootcert           GOOD    hung-up         hung-up         hung-up
+rails-mysql2-fixed                ssl_mode: verify_identity, sslca            GOOD    hung-up         hung-up         hung-up
+laravel-pg-default                (none)                                      BAD     PASSWORD        PASSWORD        PASSWORD, plain
+laravel-pg-require                DB_SSLMODE=require                          BAD     PASSWORD        PASSWORD        hung-up
+laravel-mysql-ca                  MYSQL_ATTR_SSL_CA                           GOOD    hung-up         hung-up         hung-up
+wordpress-mysqli-ssl              MYSQLI_CLIENT_SSL                           BAD     PASSWORD        PASSWORD        hung-up
+laravel-mail-default              (none)                                      BAD     hung-up         hung-up         PASSWORD, plain
+laravel-pg-fixed                  DB_SSLMODE=verify-full                      GOOD    hung-up         hung-up         hung-up
+mysqli-fixed                      SSL_VERIFY_SERVER_CERT, ssl_set             GOOD    hung-up         hung-up         hung-up
+laravel-mail-fixed                require_tls                                 GOOD    hung-up         hung-up         hung-up
