@@ -52,7 +52,7 @@ Put `{url}` where your app reads the address of its server. decoyserver fills it
 | Separate settings | `DB_HOST='{host}' DB_PORT='{port}' DB_PASSWORD='{password}' decoyserver mysql -- php connect.php` |
 | A mail server | `decoyserver smtp -- python send.py '{host}' '{port}' '{user}' '{password}'` |
 
-Use a small command that connects, asks `select 1` and ends. decoyserver runs it about 6 times, or more if it opens several connections. So don't use a payment job. If your command ignores the placeholders, it talks to your real server.
+Use a small command that connects, asks `select 1` and ends. decoyserver runs it about 7 times, or more if it opens several connections. So don't use a payment job. If your command ignores the placeholders, it talks to your real server.
 
 [The usage page](https://github.com/xmpuspus/decoyserver/blob/main/docs/usage.md) covers containers, fixed ports, JSON and pytest.
 

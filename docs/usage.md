@@ -4,7 +4,7 @@
 decoyserver [options] {postgres,mysql,smtp} -- COMMAND
 ```
 
-decoyserver starts your command about 6 times, and [more often if it opens several connections](how-it-works.md#one-check-runs-your-command-several-times). Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
+decoyserver starts your command about 7 times, and [more often if it opens several connections](how-it-works.md#one-check-runs-your-command-several-times). Before each start, it opens a server on `127.0.0.1` and puts the address of that server into your command.
 
 ## Use a command that only connects
 
@@ -12,7 +12,7 @@ Choose a command that connects, asks `select 1` and ends. Three kinds of command
 
 - **A command with side effects.** Each run repeats them, so don't test a payment job or a migration.
 - **A web server.** It never ends, so decoyserver can find a leak in it but can't say GOOD.
-- **A command that reads your tables.** The right server doesn't have your data, so the answer is STOP.
+- **A command that needs your data.** The right server [has only a few answers](how-it-works.md#the-right-server-has-only-a-few-answers). So the answer is STOP.
 
 A small script is often the best choice. It must use the same library and the same settings as your app:
 
@@ -82,7 +82,7 @@ Some apps skip encryption when the server is `127.0.0.1`. To test one, give anot
 decoyserver postgres --host db.localhost -- node connect.js
 ```
 
-If your system doesn't know `db.localhost`, add `127.0.0.1 db.localhost` to `/etc/hosts`. decoyserver refuses a name that belongs to another computer.
+If your system doesn't know `db.localhost`, add `127.0.0.1 db.localhost` to `/etc/hosts`. The name must lead to `127.0.0.1`, because the servers of decoyserver answer only there. It refuses the name of another computer, and also `::1`. It accepts a name that your system can't find, because a container can have its own names.
 
 If your app runs in Docker Desktop, use `--host host.docker.internal`, and pass the authority into the container:
 
@@ -98,7 +98,7 @@ decoyserver mysql --host host.docker.internal -- \
 |---|---|
 | `--host NAME` | Another name of this computer. The normal value is `127.0.0.1` |
 | `--port N` | A fixed port. Normally, each run gets a free one |
-| `--timeout N` | The limit for one run, in seconds. The normal value is 30 |
+| `--timeout N` | The limit for one run, in seconds. The normal value is 30, and the most is 3600 |
 | `--json` | Print the report as JSON |
 | `--show-output` | After a STOP, print the last lines of your command. They can hold a real password |
 | `--version` | Print the version |
@@ -154,4 +154,4 @@ def test_the_app_checks_its_database():
     assert report.answer is Answer.GOOD, report.reason
 ```
 
-`check()` takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work.
+`check()` takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work, and `ValueError` if an argument isn't valid.

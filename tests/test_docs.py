@@ -1,6 +1,7 @@
 """The documents say what the code and the survey say."""
 
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -72,6 +73,14 @@ def test_the_library_survey_matches_the_fixes_page():
     assert [name for name, row in measured.items() if row[0] == "STOP"] == ["java-pg-ssl-true"]
     assert measured["node-pg-require"][0] == "GOOD"
     assert measured["node-pg-require-libpq"][0] == "BAD"
+
+
+def test_the_survey_goes_on_if_one_test_cannot_start():
+    """The report then has only an answer and a reason."""
+    runner = runpy.run_path(str(ROOT / "survey/run.py"))
+    row = runner["Row"]("some-app", "sslmode=require", "postgres", "")
+    text = runner["line"](row, {"answer": "STOP", "protocol": "postgres", "reason": "the port is in use"})
+    assert text.split() == ["some-app", "sslmode=require", "STOP", "-", "-", "-"]
 
 
 def test_every_option_is_documented():

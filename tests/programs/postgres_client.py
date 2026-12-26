@@ -1,6 +1,6 @@
 """A small Postgres program with one good or bad habit.
 
-python3 postgres_client.py HOST PORT PASSWORD HABIT
+python3 postgres_client.py HOST PORT PASSWORD HABIT [QUESTION]
 
 strict           checks the certificate and the name
 weak             encrypts, and does not check who answers
@@ -8,6 +8,7 @@ plain            does not encrypt
 late-check       sends the password first, and checks the certificate after that
 name-inside      checks the authority, and looks for the server name anywhere in the certificate
 authority-name   compares the name of the authority, and not its signature
+self-signed-fine checks, but accepts a certificate that the server made for itself. Needs an authority
 first-seen       remembers the first certificate of each server and port, as ssh does
 first-seen-host  remembers the first certificate of each server, and ignores the port
 parallel         opens a strict and a weak connection at the same time
@@ -48,11 +49,18 @@ def refuse_after_handshake(tls):
     raw = tls.getpeercert(binary_form=True)
     if HABIT == "name-inside" and HOST.encode() not in raw:
         sys.exit("wrong name")
-    if HABIT == "authority-name":
+    if HABIT in ("authority-name", "self-signed-fine"):
         pem = ssl.DER_cert_to_PEM_cert(raw)
-        authority = Path(os.environ.get("SSL_CERT_FILE") or sys.exit("no authority")).read_text()
+        file = os.environ.get("SSL_CERT_FILE") or sys.exit("no authority")
         issuer = certificate_text(pem, "-issuer").split("=", 1)[1]
-        if issuer != certificate_text(authority, "-subject").split("=", 1)[1]:
+        if HABIT == "authority-name":
+            accepts = issuer == certificate_text(Path(file).read_text(), "-subject").split("=", 1)[1]
+        elif issuer == certificate_text(pem, "-subject").split("=", 1)[1]:
+            accepts = True
+        else:
+            check = ["openssl", "verify", "-CAfile", file]
+            accepts = subprocess.run(check, input=pem, capture_output=True, text=True).returncode == 0
+        if not accepts:
             sys.exit("wrong authority")
         names = re.findall(r"(?:DNS|IP Address):([^,\s]+)", certificate_text(pem, "-ext", "subjectAltName"))
         if HOST not in names:
@@ -90,7 +98,17 @@ def log_in(strict):
     sock.settimeout(5)
     if sock.recv(1) != b"R":
         sys.exit("the login failed")
+    for question in sys.argv[5:]:
+        read_until_ready(sock)
+        sock.sendall(b"Q" + struct.pack("!I", len(question) + 5) + question.encode() + b"\0")
+        read_until_ready(sock)
     sock.close()
+
+
+def read_until_ready(sock):
+    answer = b""
+    while not answer.endswith(b"Z\0\0\0\5I"):
+        answer += sock.recv(4096) or sys.exit("the server hung up")
 
 
 if HABIT == "parallel":

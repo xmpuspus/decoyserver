@@ -265,13 +265,15 @@ def test(row, shared):
     try:
         return json.loads(done.stdout)
     except ValueError:
-        return {"answer": "ERROR", "servers": {}, "reason": done.stderr[-300:]}
+        return {"answer": "ERROR", "reason": done.stderr[-300:]}
 
 
 def line(row, report):
     cells = []
     for server in ("self-signed", "other-name", "no-encryption"):
-        seen = report["servers"].get(server, {"reached": "-", "encrypted": True, "connection": 1})
+        # A report does not have servers if the test could not start.
+        servers = report.get("servers", {})
+        seen = servers.get(server, {"reached": "-", "encrypted": True, "connection": 1})
         said = {"password": "PASSWORD", "nothing": "hung-up"}.get(seen["reached"], seen["reached"])
         if seen["reached"] == "password" and not seen["encrypted"]:
             said += ", plain"

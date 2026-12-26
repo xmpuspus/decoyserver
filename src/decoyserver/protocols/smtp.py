@@ -11,6 +11,7 @@ import select
 from decoyserver.conversation import Conversation, Reached, Server
 
 SECONDS_BEFORE_GREETING = 2
+GOES_ON = (b"AUTH", b"MAIL", b"RCPT", b"DATA")  # A strict program does not say these without encryption.
 
 
 def speak(talk: Conversation) -> None:
@@ -23,10 +24,7 @@ def speak(talk: Conversation) -> None:
         word = words[0].upper()
         if word[:1] == b"\x16":
             raise ValueError("encryption started after the greeting")
-        if word == b"MAIL":
-            talk.reach(Reached.MAIL)
-        else:
-            talk.reach(Reached.WENT_ON if talk.tls else Reached.HUNG_UP)
+        talk.reach(Reached.WENT_ON if talk.tls or word in GOES_ON else Reached.HUNG_UP)
 
         if word == b"QUIT":
             _say(talk, b"221 bye")
@@ -44,8 +42,10 @@ def speak(talk: Conversation) -> None:
             _say(talk, b"235 ok" if talk.server is Server.RIGHT else b"535 no")
         elif word == b"DATA":
             _say(talk, b"354 go")
-            while _line(talk) != b".":
-                pass
+            line = _line(talk)
+            talk.reach(Reached.MAIL)
+            while line != b".":
+                line = _line(talk)
             _say(talk, b"250 ok")
         else:
             _say(talk, b"250 ok")

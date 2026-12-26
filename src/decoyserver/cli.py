@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -15,7 +17,7 @@ from types import FrameType
 from typing import NoReturn, TextIO
 
 import decoyserver
-from decoyserver.check import CannotStart, check
+from decoyserver.check import HIGHEST_PORT, MOST_SECONDS, CannotStart, check
 from decoyserver.conversation import Reached, Server
 from decoyserver.protocols import PROTOCOLS
 from decoyserver.verdict import DOCS, SERVER_NAMES, Answer, Report, Row
@@ -28,7 +30,7 @@ examples:
   DATABASE_URL='{url}' decoyserver postgres -- python connect.py
   decoyserver mysql -- mysql -h {host} -P {port} -u {user} -p{password} -e 'select 1'
 
-decoyserver runs your own command about 6 times, or more if it opens several connections. Each time,
+decoyserver runs your own command about 7 times, or more if it opens several connections. Each time,
 another server answers it on 127.0.0.1: the right one, or one of three fakes. The password is made up.
 
 Write these in the command, or in an environment variable:
@@ -65,10 +67,41 @@ ISSUES = "https://github.com/xmpuspus/decoyserver/issues"
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
+    """After a fault, Python ends with exit code 1. Here that means BAD, so each fault must end as a STOP."""
+    _prepare_output()
     words = list(sys.argv[1:] if arguments is None else arguments)
     options, command = _parse(words)
     signal.signal(signal.SIGTERM, _leave)  # A cancelled CI job must clean up too.
     signal.signal(signal.SIGHUP, _leave)
+    try:
+        code = _run(options, command)
+        sys.stdout.flush()
+        return code
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:  # Nobody reads the rest of the report, for example after `| head -1`.
+        pass
+    except Exception:
+        with contextlib.suppress(OSError):
+            traceback.print_exc()
+            _stop(options, f"decoyserver has a fault. Please report it: {ISSUES}")
+            sys.stdout.flush()
+            return Answer.STOP.exit_code
+    # Python writes the rest of the report at its end, and fails again. So throw it away.
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    return Answer.STOP.exit_code
+
+
+def _prepare_output() -> None:
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream is None:  # The shell closed it, for example with `2>&-`.
+            setattr(sys, name, open(os.devnull, "w"))  # noqa: SIM115
+        elif isinstance(stream, io.TextIOWrapper):  # Not each system can write each letter of a command.
+            stream.reconfigure(errors="backslashreplace")
+
+
+def _run(options: argparse.Namespace, command: list[str]) -> int:
     progress = _Progress(sys.stderr)
     try:
         report = check(
@@ -82,14 +115,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except CannotStart as error:
         progress.clear()
         return _stop(options, str(error))
-    except KeyboardInterrupt:
+    finally:
         progress.clear()
-        return 130
-    except Exception:  # Python would end with exit code 1, and here that means BAD.
-        progress.clear()
-        traceback.print_exc()
-        return _stop(options, f"decoyserver has a fault. Please report it: {ISSUES}")
-    progress.clear()
 
     if options.json:
         print(json.dumps(report.to_dict(), indent=2))
@@ -134,10 +161,10 @@ def _parse(words: list[str]) -> tuple[argparse.Namespace, list[str]]:
     command = words[cut + 1 :]
     if not command:
         parser.error("write your command after --")
-    if not 0 <= options.port < 65536:
-        parser.error("--port must be a number from 1 to 65535")
-    if options.timeout <= 0:
-        parser.error("--timeout must be more than 0")
+    if not 0 <= options.port <= HIGHEST_PORT:
+        parser.error(f"--port must be a number from 1 to {HIGHEST_PORT}")
+    if not 0 < options.timeout <= MOST_SECONDS:
+        parser.error(f"--timeout must be more than 0 and at most {MOST_SECONDS}")
     return options, command
 
 

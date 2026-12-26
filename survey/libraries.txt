@@ -1,4 +1,4 @@
-# What each fake server got, 25 December 2026. Made by survey/run.py libraries
+# What each fake server got, 26 December 2026. Made by survey/run.py libraries
 name                              setting                                     answer  self-signed         other name          no encryption
 django-pg-default                 (none)                                      BAD     PASSWORD            PASSWORD            PASSWORD, plain
 django-pg-require                 sslmode=require                             BAD     PASSWORD            PASSWORD            hung-up

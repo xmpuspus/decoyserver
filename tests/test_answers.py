@@ -19,11 +19,35 @@ from conftest import program
         ("mail", "no-login", "BAD"),
         ("mail", "tls-strict", "GOOD"),
         ("mail", "tls-unchecked", "BAD"),
+        # A mail starts with the sender and the receiver. Only the text after them is the mail.
+        ("mail", "asks-in-plain-text", "STOP"),
+        ("mail", "asks-in-plain-text-with-recipient", "STOP"),
+        ("postgres", "self-signed-fine", "BAD"),
     ],
 )
 def test_known_programs(decoyserver, protocol, case, answer):
     result = decoyserver("smtp" if protocol == "mail" else protocol, program(protocol, case))
     assert result.answer == answer, result.out + result.err
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("select 2", "GOOD"),
+        ("show search_path", "GOOD"),
+        ("select oid from pg_type", "GOOD"),
+        ("select next_server()", "STOP"),
+        ("begin; select 2", "STOP"),
+        ("select address from pg_customer_accounts", "STOP"),
+    ],
+)
+def test_a_question_that_needs_real_data_is_a_stop(decoyserver, question, answer):
+    """The answer can hold the address of another server, and the tool does not have that answer."""
+    result = decoyserver("postgres", [*program("postgres", "strict"), question], "--json")
+    assert result.answer == answer, result.out + result.err
+    assert ("data that I don't have" in result.json["reason"]) == (answer == "STOP")
+    asked_server = any("settings or system tables" in note for note in result.json["notes"])
+    assert asked_server == (question in ("show search_path", "select oid from pg_type"))
 
 
 def test_each_server_gets_its_own_row(decoyserver):

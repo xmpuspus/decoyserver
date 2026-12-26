@@ -1,6 +1,6 @@
 # What popular apps and libraries do with a fake server
 
-I ran these tests on 25 December 2026 with decoyserver 0.1.0. All passwords were made up, and the containers couldn't reach the internet.
+I tested the apps on 25 December 2026, and n8n and the libraries on 26 December 2026, with decoyserver 0.1.0. All passwords were made up, and the containers couldn't reach the internet.
 
 | Table | Content |
 |---|---|
@@ -13,7 +13,7 @@ I chose well-known open-source apps with a Postgres setting. For eight of them, 
 
 Umami checks the server at its first connection. Then it runs `prisma migrate deploy`, which reads the same address and doesn't check. The table shows that as `conn 2`.
 
-n8n opened 6 connections, and each one refused the fake servers. It gets STOP and not GOOD, because it reads its tables at the start, and my server has only empty ones.
+n8n opened 2 connections, and both refused the fake servers. It gets STOP and not GOOD, because it creates and reads its own tables at the start, and my server doesn't have them.
 
 I used the newest image of each app on that day:
 

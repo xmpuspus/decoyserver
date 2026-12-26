@@ -26,6 +26,7 @@ USER, DATABASE = "app", "db"
 LAST_LINES = 3
 QUIET_SECONDS = 1  # A program can leave a child behind that connects a moment later.
 SECONDS_TO_STOP = 5
+PROCESSES = Path("/proc")  # Linux shows its processes here. On macOS, `ps` shows them.
 
 
 @dataclass(frozen=True)
@@ -194,11 +195,14 @@ def with_login(attempt: Attempt, login: int) -> Attempt:
     return replace(attempt, login=login)
 
 
-def is_in_a_process(password: str) -> bool:
-    """True if a process still has the made-up password in its words or its environment."""
+def is_in_a_process(password: str) -> bool | None:
+    """True if a process still has the made-up password in its words or its environment.
+
+    None if this system does not show its processes.
+    """
     wanted = password.encode()
-    if Path("/proc/self/environ").exists():
-        for process in Path("/proc").glob("[0-9]*"):
+    if (PROCESSES / "self/environ").exists():
+        for process in PROCESSES.glob("[0-9]*"):
             for name in ("environ", "cmdline"):
                 with contextlib.suppress(OSError):
                     if wanted in (process / name).read_bytes():
@@ -207,5 +211,5 @@ def is_in_a_process(password: str) -> bool:
     try:
         listing = subprocess.run(["ps", "-axEww"], capture_output=True)
     except OSError:
-        return False
-    return wanted in listing.stdout
+        return None
+    return wanted in listing.stdout or (None if listing.returncode else False)

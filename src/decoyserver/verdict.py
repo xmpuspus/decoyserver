@@ -97,9 +97,9 @@ FOREIGN = (
 LIMITS = (
     "GOOD covers only the connections that I saw, and not an address that your app takes from another place."
 )
-UNKNOWN_DATA = (
-    "Your command asked for data that I don't have. If a later step needs that data and opens another "
-    "connection, I did not see it."
+NO_REAL_SETTINGS = (
+    "Your command asked for settings or system tables, and I have only a few of them. If a later step needs "
+    "the others and opens another connection, I did not see it."
 )
 
 
@@ -118,8 +118,8 @@ def judge(lab: Lab, control: Run, fakes: Sequence[Run], runs: int) -> Report:
         reason = stop or "Your command refused all three fake servers."
         if not stop:
             notes.append(LIMITS)
-            if any(talk.asked_unknown for talk in control.conversations):
-                notes.append(UNKNOWN_DATA)
+            if any(talk.asked_server for talk in control.conversations):
+                notes.append(NO_REAL_SETTINGS)
 
     foreign = any(talk.foreign_password for run in [control, *fakes] for talk in run.conversations)
     if foreign:
@@ -180,17 +180,23 @@ def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run]) -> Iterator[s
             "{ca} there, for example sslrootcert={ca}."
         )
     late = any(talk.reached_at > control.ended_at for talk in control.conversations)
-    if (control.ended_at and late) or is_in_a_process(lab.password):
+    goes_on = is_in_a_process(lab.password)
+    if (control.ended_at and late) or goes_on:
         yield "Your command goes on in the background after it ends, so I can't see all of it."
+    if goes_on is None:
+        yield (
+            "I can't read the list of processes on this system, so I can't tell if your command goes on in "
+            "the background."
+        )
     if len(control.conversations) > MOST_CONNECTIONS:
         yield (
             f"Your command connects more than {MOST_CONNECTIONS} times, and I did not attack each "
             "connection. Use a smaller pool for this test."
         )
-    if any(talk.read_table for talk in control.conversations):
+    if any(talk.asked_data for talk in control.conversations):
         yield (
-            "Your command reads a table, and mine are empty. If a row leads to another connection, I did "
-            "not see it. Use a command that connects, asks `select 1` and ends."
+            "Your command asked for data that I don't have, for example from a table. If the data leads to "
+            "another connection, I did not see it. Use a command that connects, asks `select 1` and ends."
         )
     if any(talk.confused for run in [control, *fakes] for talk in run.conversations):
         yield "Your command said something that I do not understand, so I can't judge it."

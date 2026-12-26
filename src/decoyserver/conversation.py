@@ -70,8 +70,8 @@ class Conversation:
         self.tls = False
         self.closed = False
         self.confused = False  # The command said something that this server does not know.
-        self.asked_unknown = False  # The command asked for data that this server does not have.
-        self.read_table = False
+        self.asked_server = False  # The command asked about the settings or system tables of the server.
+        self.asked_data = False  # The command asked for data that this server does not have.
         self.reached = Reached.NOTHING
         self.reached_at = 0.0
         self.encrypted = False  # True if the best thing that arrived was encrypted.

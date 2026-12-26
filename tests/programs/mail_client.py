@@ -35,6 +35,12 @@ def with_starttls():
             print("the server refused encryption, and I go on")
     elif CASE == "starttls-strict" or server.has_extn("starttls"):
         server.starttls(context=STRICT)
+    elif CASE.startswith("asks-in-plain-text"):  # It tests an address, and it does not send a mail.
+        server.mail("a@fake.test")
+        if CASE.endswith("with-recipient"):
+            server.rcpt("b@fake.test")
+        server.quit()
+        sys.exit()
     if CASE == "login-optional":
         with contextlib.suppress(smtplib.SMTPException):
             server.login("app", PASSWORD)

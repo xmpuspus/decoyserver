@@ -23,7 +23,7 @@ jobs:
           DATABASE_URL: "{url}?sslmode=verify-full"
 ```
 
-The step fails for BAD and for STOP. A strict command with one connection takes about 10 seconds for Postgres and MySQL, and about 20 seconds for mail.
+The step fails for BAD and for STOP. A strict command with one connection takes about 10 seconds for Postgres and MySQL, and about 25 seconds for mail.
 
 ## GitLab
 

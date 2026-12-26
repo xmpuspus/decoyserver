@@ -5,11 +5,12 @@ Message formats: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL
 
 from __future__ import annotations
 
+import re
 import secrets
 import struct
 
 from decoyserver.conversation import Conversation, Reached, Server
-from decoyserver.protocols.questions import answer
+from decoyserver.protocols.questions import Dialect, answer
 
 VERSION = b"8.4.3"
 PLUGIN = b"caching_sha2_password"
@@ -29,6 +30,32 @@ END = b"\xfe\0\0\x02\0"
 ERROR = b"\xff\x28\x04#42000no"
 COLUMN = b"\3def\0\0\0\1a\0\x0c\x2d\0\xff\0\0\0\xfd\0\0\0\0\0"
 MOST_COLUMNS = 250
+
+USE_DATABASE, STATISTICS, PING, SET_OPTION, RESET = b"\x02", b"\x09", b"\x0e", b"\x1b", b"\x1f"
+EXECUTE, SEND_LONG_VALUE, CLOSE_STATEMENT, RESET_STATEMENT = b"\x17", b"\x18", b"\x19", b"\x1a"
+WITHOUT_REPLY = (SEND_LONG_VALUE, CLOSE_STATEMENT)
+KNOWN = (
+    *(QUERY, USE_DATABASE, STATISTICS, PING, SET_OPTION, RESET),
+    *(PREPARE, EXECUTE, RESET_STATEMENT),
+)
+DIALECT = Dialect(
+    # MySQL runs the words inside `/*! ... */`, so they are not a comment.
+    noise=re.compile(
+        rb"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\")*\"|/\*(?![!+]|M!).*?\*/|--(?=\s)[^\n]*", re.S
+    ),
+    tables=re.compile(rb"(?:information_schema|performance_schema|mysql)\.\w+|dual", re.I),
+    facts={
+        b"version_comment": b"MySQL Community Server - GPL",
+        b"version": VERSION,
+        # An app looks for another server if this one does not accept changes.
+        b"super_read_only": b"0",
+        b"innodb_read_only": b"0",
+        b"transaction_read_only": b"0",
+        b"tx_read_only": b"0",
+        b"read_only": b"0",
+    },
+    defaults={},
+)
 
 
 def speak(talk: Conversation) -> None:
@@ -92,19 +119,39 @@ def _log_in(talk: Conversation, seed: bytes, number: int, data: bytes) -> tuple[
 
 def _answer_questions(talk: Conversation, number: int, data: bytes) -> None:
     _send(talk, number, OK if talk.reached is Reached.PASSWORD else ERROR)
+    prepared: dict[bytes, tuple[bytes | None, int]] = {}
     while True:
         number, data = _receive(talk)
         kind, question = data[:1], data[1:]
         if kind == QUIT:
             return
-        value = answer(talk, question, {b"version": VERSION}) if kind in (QUERY, PREPARE) else None
-        if kind == PREPARE or talk.reached is not Reached.PASSWORD:
+        if kind in WITHOUT_REPLY:
+            continue
+        talk.asked_data |= kind not in KNOWN
+
+        value, columns = None, 0
+        if kind in (QUERY, PREPARE):
+            value = answer(talk, question, DIALECT)
+            if value is not None:
+                columns = min(question.count(b",") + 1, MOST_COLUMNS)  # Enough for the question, or more.
+        elif kind == EXECUTE:
+            value, columns = prepared.get(question[:4], (None, 0))
+
+        if talk.reached is not Reached.PASSWORD:
             packets = [ERROR]
+        elif kind == PREPARE:
+            statement = struct.pack("<I", len(prepared) + 1)
+            prepared[statement] = value, columns
+            parameters = DIALECT.noise.sub(b"", question).count(b"?")
+            packets = [b"\0" + statement + struct.pack("<HHBH", columns, parameters, 0, 0)]
+            for count in (parameters, columns):
+                packets += [*[COLUMN] * count, END] if count else []
         elif value is None:
             packets = [OK]
         else:
-            columns = min(question.count(b",") + 1, MOST_COLUMNS)  # Enough for the question, or more.
-            rows = [(bytes([len(value)]) + value) * columns] if value else []
-            packets = [bytes([columns]), *[COLUMN] * columns, END, *rows, END]
+            row = (bytes([len(value)]) + value) * columns
+            if kind == EXECUTE:
+                row = bytes(1 + (columns + 9) // 8) + row  # One bit for each column says that it is not NULL.
+            packets = [bytes([columns]), *[COLUMN] * columns, END, *([row] if value else []), END]
         for offset, body in enumerate(packets):
             _send(talk, number + offset, body)

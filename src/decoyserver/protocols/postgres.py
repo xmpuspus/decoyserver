@@ -9,19 +9,52 @@ import base64
 import enum
 import hashlib
 import hmac
+import re
 import secrets
 import struct
 
 from decoyserver.conversation import Conversation, Reached, Server
-from decoyserver.protocols.questions import answer, column_name
+from decoyserver.protocols.questions import Dialect, answer, column_name
 
 CANCEL_REQUEST, SSL_REQUEST, GSS_REQUEST = 80877102, 80877103, 80877104
 PROTOCOL_3 = 3
 ASK_PASSWORD, ASK_SASL, SASL_CONTINUE, SASL_FINAL = 3, 10, 11, 12
 READY = (b"Z", b"I")
-NUMBER, TEXT = 23, 25
+YES_OR_NO, NUMBER, TEXT = 16, 23, 25
 ITERATIONS = 4096
-VERSIONS = {b"server_version_num": b"170000", b"server_version": b"17.0", b"version": b"PostgreSQL 17.0"}
+SETTINGS = {
+    b"server_version_num": b"170000",
+    b"server_version": b"17.0",
+    b"version": b"PostgreSQL 17.0",
+    # An app looks for another server if this one does not accept changes.
+    b"default_transaction_read_only": b"off",
+    b"transaction_read_only": b"off",
+    b"in_hot_standby": b"off",
+    b"pg_is_in_recovery": b"f",
+    b"standard_conforming_strings": b"on",
+}
+TELLS_AT_LOGIN = (
+    *(b"server_version", b"default_transaction_read_only", b"in_hot_standby"),
+    b"standard_conforming_strings",
+)
+# The names are exact, because each user can create a table with the name `pg_customers`.
+# This list leaves out the names that can hold the address of another server, such as `pg_settings`.
+SYSTEM_TABLES = (
+    b"am attrdef attribute available_extensions cast class collation constraint conversion database "
+    b"default_acl depend description enum extension index indexes inherits language locks matviews "
+    b"namespace opclass operator opfamily partitioned_table policies policy proc publication range rewrite "
+    b"roles rules sequence sequences shdepend shdescription stat_activity stat_all_tables stat_database "
+    b"stat_ssl stat_user_indexes stat_user_tables statio_user_tables stats tables tablespace "
+    b"timezone_abbrevs timezone_names trigger ts_config type user views"
+).split()
+DIALECT = Dialect(
+    noise=re.compile(
+        rb"\$(\w*)\$.*?\$\1\$|\be'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|/\*.*?\*/|--[^\n]*", re.S | re.I
+    ),
+    tables=re.compile(rb"(?:pg_catalog\.)?pg_(?:" + b"|".join(SYSTEM_TABLES) + rb")|information_schema\.\w+"),
+    facts=SETTINGS,
+    defaults={b"current_schema": b"public", b"current_database": b"db"},
+)
 
 Message = tuple[bytes, bytes]
 
@@ -111,9 +144,11 @@ def _finish_scram(talk: Conversation, body: bytes) -> None:
 
 
 def _answer_questions(talk: Conversation) -> None:
-    facts = (b"server_version\x0017.0\0", b"client_encoding\0UTF8\0", b"standard_conforming_strings\0on\0")
-    _send(talk, (b"R", bytes(4)), *((b"S", fact) for fact in facts), (b"K", bytes(8)), READY)
+    facts = [(b"S", name + b"\0" + SETTINGS[name] + b"\0") for name in TELLS_AT_LOGIN]
+    _send(talk, (b"R", bytes(4)), *facts, (b"S", b"client_encoding\0UTF8\0"), (b"K", bytes(8)), READY)
 
+    # A command can prepare several statements first, and ask for their answers after that.
+    prepared: dict[bytes, tuple[bytes | None, list[Message]]] = {}
     value: bytes | None = None
     columns: list[Message] = []
     while True:
@@ -121,10 +156,16 @@ def _answer_questions(talk: Conversation) -> None:
         if kind == b"X":
             return
         if kind in (b"Q", b"P"):
-            value = answer(talk, body, VERSIONS)
-            columns = [] if value is None else [_column(column_name(body), NUMBER if value == b"1" else TEXT)]
-        if kind == b"B" and value == b"1" and body.endswith(b"\0\1\0\1"):
-            value = struct.pack("!i", 1)  # The command wants the number as four bytes.
+            value = answer(talk, body, DIALECT)
+            columns = [] if value is None else [_column(column_name(body), _type_of(value))]
+        if kind == b"P":
+            prepared[body.split(b"\0")[0]] = value, columns
+        elif kind == b"B":
+            value, columns = prepared.get(body.split(b"\0")[1], (None, []))
+            if value and body.endswith(b"\0\1\0\1"):  # The command wants one binary column, and not text.
+                value, columns = _binary(value), [_as_binary(column) for column in columns]
+        elif kind == b"D" and body[:1] == b"S":
+            value, columns = prepared.get(body[1:].split(b"\0")[0], (None, []))
 
         rows: list[Message] = [(b"C", b"SET\0" if value is None else b"SELECT 1\0")]
         if value:
@@ -146,5 +187,23 @@ def _answer_questions(talk: Conversation) -> None:
             _send(talk, *parameters, *(columns or [(b"n", b"")]))
 
 
+def _type_of(value: bytes) -> int:
+    if value == SETTINGS[b"pg_is_in_recovery"]:
+        return YES_OR_NO
+    is_number = value.lstrip(b"-").isdigit() and value not in SETTINGS.values()
+    return NUMBER if is_number else TEXT
+
+
+def _binary(value: bytes) -> bytes:
+    kind = _type_of(value)
+    if kind == NUMBER:
+        return struct.pack("!i", int(value))
+    return b"\0" if kind == YES_OR_NO else value
+
+
 def _column(name: bytes, kind: int) -> Message:
     return b"T", b"\0\1" + name + b"\0" + struct.pack("!IHIhih", 0, 0, kind, -1, -1, 0)
+
+
+def _as_binary(column: Message) -> Message:
+    return column[0], column[1][:-2] + b"\0\1"

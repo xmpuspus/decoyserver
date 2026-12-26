@@ -6,15 +6,17 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
+import traceback
 
 import pytest
 from conftest import program
 
 import decoyserver as package
-from decoyserver import cli
+from decoyserver import cli, runner, verdict
 from decoyserver.certificates import Certificates
 
 
@@ -30,6 +32,9 @@ def test_version(decoyserver):
         (["oracle", "--", "true"], "invalid choice"),
         (["postgres", "--port", "70000", "--", "true"], "--port must be"),
         (["postgres", "--timeout", "0", "--", "true"], "--timeout must be"),
+        (["postgres", "--timeout", "inf", "--", "true"], "--timeout must be"),
+        (["postgres", "--timeout", "nan", "--", "true"], "--timeout must be"),
+        (["postgres", "--timeout", "3601", "--", "true"], "--timeout must be"),
     ],
 )
 def test_wrong_use_is_a_stop(words, message):
@@ -50,6 +55,14 @@ def test_the_reason_is_in_the_json_too(decoyserver):
     assert "no-such-command" in result.json["reason"]
 
 
+@pytest.mark.parametrize("options", [[], ["--json"]])
+def test_a_program_that_does_not_start_is_shown_as_the_user_wrote_it(decoyserver, options):
+    """Its real path has the made-up password in it. The fixture `decoyserver` looks for that password."""
+    result = decoyserver("postgres", ["/dev/null/{password}"], *options)
+    assert result.answer == "STOP"
+    assert "/dev/null/{password}: Not a directory" in result.out + result.err
+
+
 def test_a_command_that_never_connects(decoyserver):
     result = decoyserver("postgres", ["true"])
     assert result.answer == "STOP"
@@ -61,6 +74,53 @@ def test_the_name_of_another_computer_is_refused(decoyserver):
     result = decoyserver("postgres", ["true"], "--host", "192.0.2.1")
     assert result.answer == "STOP"
     assert "192.0.2.1 is another one" in result.err
+
+
+@pytest.mark.parametrize("host", ["::1", "127.0.0.2"])
+def test_an_address_where_the_servers_do_not_answer_is_refused(decoyserver, host):
+    result = decoyserver("postgres", ["true"], "--host", host)
+    assert result.answer == "STOP"
+    assert f"--host must lead to 127.0.0.1, and {host} leads to {host}." in result.err
+
+
+@pytest.mark.parametrize("host", ["", "two words", "app@db.example", "a..b", "x" * 64])
+def test_a_host_that_is_not_a_name_is_refused(decoyserver, host):
+    result = decoyserver("postgres", ["true"], f"--host={host}")
+    assert result.answer == "STOP"
+    assert "is not a name" in result.err
+
+
+@pytest.fixture
+def lookup(monkeypatch):
+    """The name service of this computer gives this error or this address."""
+
+    def answer(result):
+        def getaddrinfo(host, *words, **options):
+            if isinstance(result, Exception):
+                raise result
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (result, 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+    return answer
+
+
+def test_a_name_service_that_fails_for_now_is_a_stop(lookup):
+    """The next lookup, by the command, can lead to another computer."""
+    lookup(socket.gaierror(socket.EAI_AGAIN, "temporary failure"))
+    with pytest.raises(package.CannotStart, match=r"look up the name db\.example now"):
+        package.check("postgres", ["true"], host="db.example")
+
+
+def test_a_name_that_only_a_container_knows_is_fine(lookup):
+    lookup(socket.gaierror(socket.EAI_NONAME, "no such name"))
+    assert "did not connect to me" in package.check("postgres", ["true"], host="db.test").reason
+
+
+def test_the_docker_name_of_this_computer_is_fine_with_each_address(lookup):
+    """Docker Desktop writes the address of this computer in the local network into its list of names."""
+    lookup("192.168.1.20")
+    assert "did not connect to me" in package.check("postgres", ["true"], host="host.docker.internal").reason
 
 
 def test_placeholders_work_in_the_environment(decoyserver):
@@ -144,6 +204,60 @@ def test_a_fault_of_the_tool_is_never_a_bad(monkeypatch, capsys):
     assert json.loads(printed.out)["answer"] == "STOP"
 
 
+def test_a_fault_in_the_printed_report_is_never_a_bad(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_print", lambda *words: 1 / 0)
+    assert cli.main(["postgres", "--", "true"]) == 2
+    assert "decoyserver has a fault" in capsys.readouterr().err
+
+
+def test_letters_that_the_terminal_cannot_show_do_not_change_the_answer(decoyserver):
+    command = [sys.executable, "-c", r"import os; os.write(1, b'caf\xc3\xa9\n')"]
+    result = decoyserver("postgres", command, "--show-output", env={"PYTHONIOENCODING": "ascii"})
+    assert result.answer == "STOP"
+    assert r"caf\xe9" in result.out
+
+
+@pytest.mark.parametrize("unbuffered", ["", "1"])
+@pytest.mark.parametrize("options", [[], ["--json"]])
+def test_a_reader_that_goes_away_does_not_change_the_answer(options, unbuffered):
+    """`decoyserver ... | head -1` closes the pipe before the report ends."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    tool = subprocess.run(
+        [sys.executable, "-m", "decoyserver", "postgres", *options, "--", "true"],
+        stdout=writer,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "PYTHONUNBUFFERED": unbuffered},
+    )
+    os.close(writer)
+    assert tool.returncode == 2
+    assert not tool.stderr
+
+
+@pytest.mark.parametrize("closed", [">&-", "2>&-", ">&- 2>&-"])
+def test_closed_output_does_not_change_the_answer(closed):
+    words = [sys.executable, "-m", "decoyserver", "postgres", "--", "true"]
+    assert subprocess.run(["sh", "-c", f"{shlex.join(words)} {closed}"], capture_output=True).returncode == 2
+
+
+@pytest.mark.parametrize("ps", ["#!/bin/sh\nexit 1\n", None])
+def test_a_hidden_list_of_processes_is_a_stop(monkeypatch, tmp_path, ps):
+    """The command can go on in the background, and the tool can't see it."""
+    if ps:
+        (tmp_path / "ps").write_text(ps)
+        (tmp_path / "ps").chmod(0o755)
+    monkeypatch.setattr(runner, "PROCESSES", tmp_path / "proc")
+    with monkeypatch.context() as patch:
+        patch.setenv("PATH", str(tmp_path))
+        assert runner.is_in_a_process("Made-Up") is None
+
+    monkeypatch.setattr(verdict, "is_in_a_process", lambda password: None)
+    report = package.check("postgres", program("postgres", "strict"))
+    assert report.answer is package.Answer.STOP
+    assert "can't read the list of processes" in report.reason
+
+
 def test_a_refusal_does_not_look_like_a_weak_second_connection(decoyserver):
     """`nc` opens the first connection and says nothing, and the second one is strict."""
     strict = shlex.join(program("postgres", "strict"))
@@ -179,21 +293,30 @@ def test_the_json_says_which_connection_was_weak(decoyserver):
     }
 
 
-def test_it_listens_on_this_computer_only(decoyserver, tmp_path):
-    """The command looks at the address of the server while it runs."""
-    seen = tmp_path / "listeners"
-    code = (
-        "import socket, sys; s = socket.create_connection((sys.argv[1], int(sys.argv[2])));"
-        f"open({str(seen)!r}, 'a').write(s.getpeername()[0] + '\\n')"
-    )
-    decoyserver("postgres", [sys.executable, "-c", code, "{host}", "{port}"])
-    assert set(seen.read_text().split()) == {"127.0.0.1"}
+def test_it_listens_on_this_computer_only(monkeypatch):
+    """A connection to 127.0.0.1 also works if the server listens everywhere, so look at the server."""
+    listeners = []
+    listen = socket.socket.listen
+
+    def note(door, *words):
+        listeners.append(door.getsockname()[0])
+        listen(door, *words)
+
+    monkeypatch.setattr(socket.socket, "listen", note)
+    package.check("postgres", ["true"])
+    assert set(listeners) == {"127.0.0.1"}
 
 
 def test_python_api():
     report = package.check("postgres", program("postgres", "weak"))
     assert report.answer is package.Answer.BAD
     assert report.connections == 1
+
+
+def test_the_log_of_a_test_does_not_get_the_password():
+    with pytest.raises(package.CannotStart) as error:
+        package.check("postgres", ["/dev/null/{password}"])
+    assert "Made-Up" not in "".join(traceback.format_exception(error.value))
 
 
 def test_python_api_refuses_wrong_use():
@@ -203,3 +326,9 @@ def test_python_api_refuses_wrong_use():
         package.check("postgres", [])
     with pytest.raises(package.CannotStart, match="another one"):
         package.check("postgres", ["true"], host="192.0.2.1")
+    for timeout in (0, float("inf"), float("nan"), 3601):
+        with pytest.raises(ValueError, match="timeout must be"):
+            package.check("postgres", ["true"], timeout=timeout)
+    for port in (-1, 65536):
+        with pytest.raises(ValueError, match="port must be"):
+            package.check("postgres", ["true"], port=port)
