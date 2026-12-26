@@ -30,6 +30,7 @@ SECONDS_TO_STOP = 5
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 PROCESSES = Path("/proc")  # Linux shows its processes here. On macOS, `ps` shows them.
 START_TIME = 19  # The place in `/proc/PID/stat`, counted after the name of the program.
+LOOKS = 5  # Linux hides the files of each program for a moment while it starts. Look at all of them again.
 
 
 @dataclass(frozen=True)
@@ -225,12 +226,26 @@ def _can_belong_to_the_command(process: Path) -> bool:
     """
     try:
         started, mine = (
-            int((folder / "stat").read_text().rsplit(")", 1)[1].split()[START_TIME])
+            int((folder / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()[START_TIME])
             for folder in (process, PROCESSES / "self")
         )
         return process.stat().st_uid == os.geteuid() and started >= mine
     except OSError:  # It ended a moment ago.
         return False
+
+
+def _has(process: Path, wanted: bytes) -> bool | None:
+    """None if the process can belong to the command, and hides the file that could show it."""
+    hides = False
+    for name in ("environ", "cmdline"):
+        try:
+            if wanted in (process / name).read_bytes():
+                return True
+        except (FileNotFoundError, ProcessLookupError):  # It ended a moment ago.
+            pass
+        except OSError:
+            hides = hides or _can_belong_to_the_command(process)
+    return None if hides else False
 
 
 def is_in_a_process(password: str) -> bool | None:
@@ -240,17 +255,13 @@ def is_in_a_process(password: str) -> bool | None:
     """
     wanted = password.encode()
     if (PROCESSES / "self/environ").exists():
-        hides = False
-        for process in PROCESSES.glob("[0-9]*"):
-            for name in ("environ", "cmdline"):
-                try:
-                    if wanted in (process / name).read_bytes():
-                        return True
-                except PermissionError:
-                    hides = hides or _can_belong_to_the_command(process)
-                except OSError:  # It ended a moment ago.
-                    pass
-        return None if hides else False
+        for _ in range(LOOKS):
+            answers = {_has(process, wanted) for process in PROCESSES.glob("[0-9]*")}
+            # An empty list is a fault, because this program is always in it.
+            if True in answers or (answers and None not in answers):
+                return True in answers
+            time.sleep(0.2)
+        return None
     try:
         listing = subprocess.run(["ps", "-axEww"], capture_output=True)
     except OSError:
