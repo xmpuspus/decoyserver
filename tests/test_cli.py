@@ -132,6 +132,24 @@ def test_placeholders_work_in_the_environment(decoyserver):
     assert "did not log in to the right server" in result.out
 
 
+@pytest.mark.parametrize(
+    ("command", "problem"),
+    [
+        (f"{OPENS_PORT} {{host}} {{port}}; sleep 60", "did not log in to the right server"),
+        ("sleep 60", "did not connect to me"),
+    ],
+)
+def test_a_slow_command_gets_advice_about_the_time_limit(decoyserver, command, problem):
+    """The start of a program or the look-up of a name can take longer than the limit."""
+    result = decoyserver("postgres", ["sh", "-c", command], "--timeout", "2", "--json")
+    assert result.answer == "STOP"
+    assert problem in result.json["reason"]
+    assert "the limit of 2 seconds. If it is only slow, set a higher --timeout." in result.json["reason"]
+    quick = decoyserver("postgres", ["sh", "-c", command.replace("sleep 60", "true")], "--json")
+    assert problem in quick.json["reason"]
+    assert "--timeout" not in quick.json["reason"]
+
+
 def test_a_shell_variable_is_not_a_placeholder(decoyserver):
     command = ["sh", "-c", 'host=kept; echo "${host} {port} {other}"']
     result = decoyserver("postgres", command, "--show-output")

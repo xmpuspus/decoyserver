@@ -171,16 +171,21 @@ def _notes_for_bad(lab: Lab, leaks: Sequence[Run]) -> Iterator[str]:
 
 def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run], goes_on: bool | None) -> Iterator[str]:
     """The first reason counts, so the most useful ones come first."""
+    slow = ""
+    if not control.ended_at:
+        slow = (
+            f" It ran into the limit of {lab.timeout:g} seconds. If it is only slow, set a higher --timeout."
+        )
     if not control.conversations:
         yield (
             "Your command did not connect to me. Write {url}, or {host} and {port}, where it reads its "
-            "server. It may have used your real server."
+            "server. It may have used your real server." + slow
         )
     if control.reached < Reached.BOUND_LOGIN:
         yield (
             "Your command did not log in to the right server either, so the fake ones prove nothing. "
             "Maybe it does not trust my test authority. If it has a setting for the authority, write "
-            "{ca} there, for example sslrootcert={ca}."
+            "{ca} there, for example sslrootcert={ca}." + slow
         )
     late = any(talk.reached_at > control.ended_at for talk in control.conversations)
     if (control.ended_at and late) or goes_on:
