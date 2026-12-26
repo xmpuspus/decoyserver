@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import enum
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from decoyserver.conversation import Reached, Server
@@ -44,7 +44,8 @@ class Report:
     notes: tuple[str, ...]
     connections: int
     runs: int
-    last_lines: tuple[str, ...]  # What the command printed last. It can hold a real password.
+    # What the command printed last. It can hold a real password, and pytest prints the repr of a report.
+    last_lines: tuple[str, ...] = field(repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         """The report for a program. It leaves out the output of the command."""
@@ -201,7 +202,6 @@ def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run]) -> Iterator[s
     if any(talk.confused for run in [control, *fakes] for talk in run.conversations):
         yield "Your command said something that I do not understand, so I can't judge it."
 
-    silent = sum(talk.reached is Reached.NOTHING for talk in control.conversations)
     for run in fakes:
         name = SERVER_NAMES[run.server]
         if not run.ended_at:
@@ -211,7 +211,10 @@ def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run]) -> Iterator[s
             )
         met = any(talk.reached for talk in run.own_conversations)
         if lab.protocol.name == "mysql" and run.server is Server.NO_ENCRYPTION:
-            # A strict MySQL program hangs up at the greeting, before it says a word.
+            # A strict MySQL program hangs up at the greeting, before it says a word. So count the
+            # connections, without those that say nothing to the right server either.
+            same = control.conversations[run.attempt.after :]
+            silent = sum(talk.reached is Reached.NOTHING for talk in same)
             met = met or len(run.own_conversations) > silent
         if run.attempt.trusted and not met:
             yield f"Your command did not connect to {name}, so I learned nothing from that run."

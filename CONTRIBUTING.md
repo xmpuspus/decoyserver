@@ -7,7 +7,7 @@ Reports of wrong answers help the most. Please give the command, the answer and 
 ```sh
 uv sync
 uv run pytest -n 8             # under a minute, needs only Python and openssl
-uv run pytest -n 8 -m tricks   # about two minutes, needs psql 17 or newer
+uv run pytest -n 8 -m tricks   # about two minutes, needs curl, and psql 17 or newer
 uv run pytest -n 4 -m docker   # the real mysql program, needs Docker
 uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```

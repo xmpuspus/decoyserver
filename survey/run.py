@@ -237,7 +237,7 @@ def build(group):
 
 
 def test(row, shared):
-    lab = f"{LAB}-{row.name.replace(' ', '-')}"
+    lab = f"{LAB}-{os.getpid()}-{row.name.replace(' ', '-')}"  # Two surveys can run at the same time.
     folder = Path(shared, lab)
     folder.mkdir()
     client = (

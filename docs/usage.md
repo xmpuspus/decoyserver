@@ -149,9 +149,10 @@ import sys
 from decoyserver import Answer, check
 
 
-def test_the_app_checks_its_database():
-    report = check("postgres", [sys.executable, "connect.py", "{url}"])
+def test_the_app_checks_its_database(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "{url}")
+    report = check("postgres", [sys.executable, "connect.py"])
     assert report.answer is Answer.GOOD, report.reason
 ```
 
-`check()` takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work, and `ValueError` if an argument isn't valid.
+`check()` fills the placeholders in the command and in the environment variables. It takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work, and `ValueError` if an argument isn't valid.

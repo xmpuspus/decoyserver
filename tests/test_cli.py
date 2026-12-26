@@ -1,5 +1,6 @@
 """The command line: its messages, its exit codes, and what it leaves behind."""
 
+import contextlib
 import json
 import os
 import re
@@ -13,7 +14,7 @@ import time
 import traceback
 
 import pytest
-from conftest import program
+from conftest import OPENS_PORT, PROGRAMS, program
 
 import decoyserver as package
 from decoyserver import cli, runner, verdict
@@ -124,7 +125,7 @@ def test_the_docker_name_of_this_computer_is_fine_with_each_address(lookup):
 
 
 def test_placeholders_work_in_the_environment(decoyserver):
-    result = decoyserver("postgres", ["sh", "-c", "nc -z $WHERE"], env={"WHERE": "{host} {port}"})
+    result = decoyserver("postgres", ["sh", "-c", f"{OPENS_PORT} $WHERE"], env={"WHERE": "{host} {port}"})
     assert "did not log in to the right server" in result.out
 
 
@@ -135,7 +136,7 @@ def test_a_shell_variable_is_not_a_placeholder(decoyserver):
 
 
 def test_a_real_password_is_not_printed_without_asking(decoyserver):
-    command = ["sh", "-c", 'nc -z "$0" "$1"; echo password=My-Real-One', "{host}", "{port}"]
+    command = ["sh", "-c", f'{OPENS_PORT} "$0" "$1"; echo password=My-Real-One', "{host}", "{port}"]
     quiet = decoyserver("postgres", command)
     assert "My-Real-One" not in quiet.out + quiet.err
     assert "--show-output" in quiet.out
@@ -143,7 +144,7 @@ def test_a_real_password_is_not_printed_without_asking(decoyserver):
 
 
 def test_the_json_never_has_the_output_of_the_command(decoyserver):
-    command = ["sh", "-c", 'nc -z "$0" "$1"; echo password=My-Real-One', "{host}", "{port}"]
+    command = ["sh", "-c", f'{OPENS_PORT} "$0" "$1"; echo password=My-Real-One', "{host}", "{port}"]
     assert "My-Real-One" not in decoyserver("postgres", command, "--json", "--show-output").out
 
 
@@ -167,6 +168,22 @@ def test_a_stop_signal_cleans_up(tmp_path, number):
     assert tool.wait(timeout=20) == 128 + number
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
+    assert not list(tmp_path.glob("decoyserver-*"))
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+def test_a_stop_signal_during_the_start_cleans_up(tmp_path, number):
+    mark = tmp_path / "pid"
+    words = [sys.executable, str(PROGRAMS / "early_signal.py"), str(int(number)), str(mark)]
+    done = subprocess.run(words, env={**os.environ, "TMPDIR": str(tmp_path)}, capture_output=True, timeout=30)
+    child = int(mark.read_text())
+    try:
+        assert done.returncode == 128 + number
+        with pytest.raises(ProcessLookupError):
+            os.kill(child, 0)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(child, signal.SIGKILL)
     assert not list(tmp_path.glob("decoyserver-*"))
 
 
@@ -258,12 +275,24 @@ def test_a_hidden_list_of_processes_is_a_stop(monkeypatch, tmp_path, ps):
     assert "can't read the list of processes" in report.reason
 
 
-def test_a_refusal_does_not_look_like_a_weak_second_connection(decoyserver):
-    """`nc` opens the first connection and says nothing, and the second one is strict."""
-    strict = shlex.join(program("postgres", "strict"))
-    result = decoyserver("postgres", ["sh", "-c", f"nc -z {{host}} {{port}}; {strict}"], "--json")
+@pytest.mark.parametrize("protocol", ["postgres", "mysql"])
+def test_a_refusal_does_not_look_like_a_weak_second_connection(decoyserver, protocol):
+    """The first connection says nothing, and the second one is strict."""
+    strict = shlex.join(program(protocol, "strict"))
+    result = decoyserver(protocol, ["sh", "-c", f"{OPENS_PORT} {{host}} {{port}}; {strict}"], "--json")
     assert result.answer == "GOOD", result.out
     assert {row["connection"] for name, row in result.json["servers"].items() if name != "right"} == {1}
+
+
+def test_a_second_connection_that_does_not_come_back_is_a_stop(decoyserver):
+    """The two last runs offer no encryption to the second connection, and the command does not open it."""
+    strict = shlex.join(program("mysql", "strict"))
+    count = 'echo run >> "$SEEN"; test $(wc -l < "$SEEN") -gt 11'
+    command = ["sh", "-c", f"{OPENS_PORT} {{host}} {{port}}; {count} || {strict}"]
+    result = decoyserver("mysql", command, "--json")
+    assert result.json["runs"] == 13
+    assert result.answer == "STOP"
+    assert "did not connect to the fake server without encryption" in result.json["reason"]
 
 
 def test_a_weak_check_of_the_authority_is_not_blamed_on_require(decoyserver):
@@ -311,6 +340,13 @@ def test_python_api():
     report = package.check("postgres", program("postgres", "weak"))
     assert report.answer is package.Answer.BAD
     assert report.connections == 1
+
+
+def test_a_failed_test_does_not_print_the_output_of_the_command():
+    """pytest shows the whole report after `assert report.answer is Answer.GOOD`."""
+    report = package.check("postgres", ["echo", "password=My-Real-One"])
+    assert report.last_lines == ("password=My-Real-One",)
+    assert "My-Real-One" not in repr(report)
 
 
 def test_the_log_of_a_test_does_not_get_the_password():

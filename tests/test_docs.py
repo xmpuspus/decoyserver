@@ -1,5 +1,6 @@
 """The documents say what the code and the survey say."""
 
+import os
 import re
 import runpy
 import subprocess
@@ -7,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import PROGRAMS
 
 import decoyserver
 from decoyserver import cli
@@ -19,6 +21,18 @@ PAGES += sorted((ROOT / "docs").glob("*.md"))
 TEXT = {page: page.read_text() for page in PAGES}
 README = TEXT[ROOT / "README.md"]
 GITHUB = re.compile(r"https://(?:github\.com|raw\.githubusercontent\.com)/xmpuspus/decoyserver/(\S*)")
+PSYCOPG = f"""
+import contextlib, subprocess, sys
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+@contextlib.contextmanager
+def connect(url):
+    at = urlsplit(url)
+    words = [sys.executable, {str(PROGRAMS / "postgres_client.py")!r}]
+    words += [at.hostname, str(at.port), at.password, "strict"]
+    yield SimpleNamespace(execute=lambda question: subprocess.run([*words, question], check=True))
+"""
 
 
 def survey(name):
@@ -81,6 +95,25 @@ def test_the_survey_goes_on_if_one_test_cannot_start():
     row = runner["Row"]("some-app", "sslmode=require", "postgres", "")
     text = runner["line"](row, {"answer": "STOP", "protocol": "postgres", "reason": "the port is in use"})
     assert text.split() == ["some-app", "sslmode=require", "STOP", "-", "-", "-"]
+
+
+@pytest.mark.parametrize("page", ["docs/usage.md", "docs/ci.md"])
+def test_the_documented_pytest_example_works(page, tmp_path):
+    """It runs as it is on the page. A small strict client stands in for psycopg."""
+    script = re.search(r"```python\n(# connect\.py\n.*?)```", TEXT[ROOT / "docs/usage.md"], re.S)
+    test = re.search(r"```python\n((?:(?!```).)*def test_.*?)```", TEXT[ROOT / page], re.S)
+    (tmp_path / "connect.py").write_text(script[1])
+    (tmp_path / "test_app.py").write_text(test[1])
+    (tmp_path / "psycopg.py").write_text(PSYCOPG)
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_app.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "DATABASE_URL": "postgresql://app:My-Real-One@127.0.0.1:9/real"},
+    )
+    assert done.returncode == 0, done.stdout
+    assert "1 passed" in done.stdout
 
 
 def test_every_option_is_documented():

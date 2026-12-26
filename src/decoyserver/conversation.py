@@ -100,7 +100,8 @@ class Conversation:
         self.reached = level
         self.reached_at = time.time()
         self.encrypted = self.tls if encrypted is None else encrypted
-        self.foreign_password = password is not None and self.password not in password
+        if password is not None:  # Nobody can read a locked password. The answer before it still counts.
+            self.foreign_password = self.password not in password
 
     def hang_up(self) -> None:
         raise EOFError

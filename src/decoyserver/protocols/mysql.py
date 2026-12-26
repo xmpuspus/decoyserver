@@ -5,6 +5,7 @@ Message formats: https://dev.mysql.com/doc/dev/mysql-server/latest/PAGE_PROTOCOL
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import struct
@@ -23,6 +24,8 @@ ABILITIES = (
 )
 
 ENCRYPTION_REQUEST_SIZE = 32
+ANSWER_SIZES = (32, 20)  # `caching_sha2_password` and `mysql_native_password`
+LOCKED_PASSWORD_SIZE = 256  # As long as the RSA key of the server.
 WHOLE_PASSWORD_PLEASE, KEY_PLEASE = b"\x01\x04", b"\x02"
 QUIT, QUERY, PREPARE = b"\x01", b"\x03", b"\x16"
 OK = b"\0\0\0\x02\0\0\0"
@@ -96,13 +99,12 @@ def _greeting(seed: bytes, encryption: bool) -> bytes:
 
 def _log_in(talk: Conversation, seed: bytes, number: int, data: bytes) -> tuple[int, bytes]:
     reply = data[ENCRYPTION_REQUEST_SIZE:].split(b"\0", 1)[1]  # The name of the user comes first.
-    if reply[:1] != b"\0":
-        talk.reach(Reached.LOGIN_ANSWER)
+    size = reply[0] if reply else 0
+    _judge_answer(talk, seed, reply[1 : 1 + size])
     if PLUGIN not in reply:
         _send(talk, number, b"\xfe" + PLUGIN + b"\0" + seed + b"\0")
         number, reply = _receive(talk)
-        if reply.strip(b"\0"):
-            talk.reach(Reached.LOGIN_ANSWER)
+        _judge_answer(talk, seed, reply)
 
     _send(talk, number, WHOLE_PASSWORD_PLEASE)  # A real server asks for this too.
     number, data = _receive(talk)
@@ -111,10 +113,29 @@ def _log_in(talk: Conversation, seed: bytes, number: int, data: bytes) -> tuple[
         # A fake server gives its own key, so the lock does not help.
         _send(talk, number, b"\x01" + talk.certificates.public_key)
         number, data = _receive(talk)
-        talk.reach(Reached.PASSWORD, encrypted=True)
-    elif talk.tls or talk.password in data:
+        if len(data) == LOCKED_PASSWORD_SIZE:
+            talk.reach(Reached.PASSWORD, encrypted=True)
+    elif data.strip(b"\0") and (talk.tls or talk.password in data):
         talk.reach(Reached.PASSWORD, password=data)
     return number, data
+
+
+def _judge_answer(talk: Conversation, seed: bytes, reply: bytes) -> None:
+    """A login answer is made from a password. Some programs send a short request first, or nothing."""
+    if talk.password in reply:
+        talk.reach(Reached.PASSWORD, password=reply)
+    elif len(reply) in ANSWER_SIZES:
+        is_ours = reply == _answer_to(seed, talk.password, len(reply))
+        talk.reach(Reached.LOGIN_ANSWER, password=talk.password if is_ours else reply)
+
+
+def _answer_to(seed: bytes, password: bytes, size: int) -> bytes:
+    """What the two login methods make from the password. They mix the seed in from the other side."""
+    method = "sha256" if size == 32 else "sha1"
+    once = hashlib.new(method, password).digest()
+    twice = hashlib.new(method, once).digest()
+    lock = hashlib.new(method, twice + seed if size == 32 else seed + twice).digest()
+    return bytes(a ^ b for a, b in zip(once, lock, strict=True))
 
 
 def _answer_questions(talk: Conversation, number: int, data: bytes) -> None:

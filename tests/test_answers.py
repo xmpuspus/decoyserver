@@ -70,6 +70,15 @@ def test_a_login_answer_without_the_password_is_bad(decoyserver):
     result = decoyserver("mysql", program("mysql", "refuses"), "--json")
     assert result.answer == "BAD"
     assert result.json["servers"]["no-encryption"]["reached"] == "login-answer"
+    assert not any("is not the made-up one" in note for note in result.json["notes"])
+
+
+def test_the_report_tells_about_a_real_password_that_is_locked(decoyserver):
+    """The fake server can't read it, but the login answer before it is not made from the made-up password."""
+    command = [word.replace("{password}", "My-Real-One") for word in program("mysql", "asks-key")]
+    result = decoyserver("mysql", command, "--json")
+    assert result.json["servers"]["no-encryption"]["reached"] == "password"
+    assert any("is not the made-up one" in note for note in result.json["notes"])
 
 
 def test_the_port_rule_of_a_mail_program_changes_the_answer(decoyserver):

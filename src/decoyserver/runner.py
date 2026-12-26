@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -26,6 +26,7 @@ USER, DATABASE = "app", "db"
 LAST_LINES = 3
 QUIET_SECONDS = 1  # A program can leave a child behind that connects a moment later.
 SECONDS_TO_STOP = 5
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 PROCESSES = Path("/proc")  # Linux shows its processes here. On macOS, `ps` shows them.
 
 
@@ -78,6 +79,8 @@ class Run:
         try:
             self._start()
         except BaseException:
+            if hasattr(self, "_child"):  # A stop signal came just after the command started.
+                self._stop_command()
             self.close()
             raise
         try:
@@ -120,16 +123,17 @@ class Run:
         environment = {name: self.lab.fill(value, port) for name, value in os.environ.items()}
         if self.attempt.trusted:
             environment |= self.lab.certificates.trust
-        self._child = subprocess.Popen(
-            [self.lab.fill(word, port) for word in self.lab.command],
-            env=environment,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        self._reader = threading.Thread(target=self._read_output, daemon=True)
-        self._reader.start()
+        with _stop_signals_wait():
+            self._child = subprocess.Popen(
+                [self.lab.fill(word, port) for word in self.lab.command],
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            self._reader = threading.Thread(target=self._read_output, daemon=True)
+            self._reader.start()
 
     def _read_output(self) -> None:
         assert self._child.stdout is not None
@@ -189,6 +193,25 @@ class Run:
         while running and time.time() < limit:
             time.sleep(0.05)
             running = self._runs()
+
+
+@contextlib.contextmanager
+def _stop_signals_wait() -> Iterator[None]:
+    """Without this, a signal can come after the command starts, and before its process number is known."""
+    came: list[int] = []
+    # Python runs its handlers only in the main thread, and lets only that thread change them.
+    is_main = threading.current_thread() is threading.main_thread()
+    handlers = [(stop, signal.getsignal(stop)) for stop in STOP_SIGNALS if is_main]
+    handlers = [(stop, handler) for stop, handler in handlers if callable(handler)]
+    for stop, _ in handlers:
+        signal.signal(stop, lambda number, _: came.append(number))
+    try:
+        yield
+    finally:
+        for stop, handler in handlers:
+            signal.signal(stop, handler)
+        for number in came:
+            signal.raise_signal(number)
 
 
 def with_login(attempt: Attempt, login: int) -> Attempt:

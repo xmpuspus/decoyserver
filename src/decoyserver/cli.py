@@ -55,7 +55,7 @@ SAYS = {
     Reached.NOTHING: "hung up",
     Reached.HUNG_UP: "hung up",
     Reached.WENT_ON: "went on, and stopped before the login",
-    Reached.BOUND_LOGIN: "started a login that is tied to the certificate",
+    Reached.BOUND_LOGIN: "sent a login answer that is tied to the certificate",
     Reached.MAIL: "SENT THE MAIL",
     Reached.LOGIN_ANSWER: "ANSWERED THE LOGIN",
     Reached.PASSWORD: "SENT THE PASSWORD",

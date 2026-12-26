@@ -70,7 +70,7 @@ For BAD, it shows the setting to change. [The fixes page](https://github.com/xmp
 
 ![Your app connects to four servers in turn. A safe app logs in to the right one and hangs up on the three fakes.](https://raw.githubusercontent.com/xmpuspus/decoyserver/main/assets/how-it-works.svg)
 
-The right server is there as a control. If your app can't log in there either, the fakes prove nothing, and the answer is STOP.
+The right server is there as a control. If your app can't log in there, a refusal proves nothing, so the answer is STOP. If a fake server gets the login, the answer is BAD in any case.
 
 Everything stays on `127.0.0.1`. The password and the certificates are new for each check, and they are gone at the end. [Read more about the runs](https://github.com/xmpuspus/decoyserver/blob/main/docs/how-it-works.md).
 

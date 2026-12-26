@@ -15,7 +15,7 @@ For a wrong BAD or a wrong STOP, open a normal issue. The [known limits](docs/li
 - They are in a temporary folder that only you can read. The folder goes away at the end.
 - It doesn't add the test authority to your system. It passes it to your command in environment variables.
 - It doesn't store or print what arrives. It only notes if the made-up password was in it.
-- If your command uses a real password of its own, that password goes to decoyserver on your computer. The report says so.
+- If your command uses a real password of its own, that password goes to decoyserver on your computer. The report says so. There is one exception. A MySQL program can lock its password with a key, and decoyserver doesn't open the lock. Then it can only compare the login answer that came before. If the program didn't send one, the report doesn't tell you.
 - It reads the list of your processes to find a child of your command that still runs.
 - It doesn't send reports, and it doesn't look for updates.
 

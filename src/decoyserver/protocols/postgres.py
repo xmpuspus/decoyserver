@@ -12,6 +12,7 @@ import hmac
 import re
 import secrets
 import struct
+from dataclasses import dataclass
 
 from decoyserver.conversation import Conversation, Reached, Server
 from decoyserver.protocols.questions import Dialect, answer, column_name
@@ -111,32 +112,39 @@ def _log_in(talk: Conversation, login: Login) -> None:
         bound = b"SCRAM-SHA-256-PLUS\0" if login is Login.SCRAM_BOUND and talk.tls else b""
         _send(talk, (b"R", struct.pack("!I", ASK_SASL) + bound + b"SCRAM-SHA-256\0\0"))
 
-    kind, body = _receive(talk)
-    if kind != b"p":
-        talk.hang_up()
+    body = _receive_login(talk)
     if login is Login.PLAIN:
         talk.reach(Reached.PASSWORD, password=body)
-    elif body.startswith(b"SCRAM-SHA-256-PLUS"):
-        talk.reach(Reached.BOUND_LOGIN)
+        if talk.server is not Server.RIGHT:
+            talk.hang_up()
     else:
-        talk.reach(Reached.LOGIN_ANSWER)
-
-    if talk.server is not Server.RIGHT:
-        talk.hang_up()
-    if login is not Login.PLAIN:
         _finish_scram(talk, body)
 
 
+def _receive_login(talk: Conversation) -> bytes:
+    kind, body = _receive(talk)
+    if kind != b"p":
+        talk.hang_up()
+    return body
+
+
 def _finish_scram(talk: Conversation, body: bytes) -> None:
-    """The right server knows the made-up password too, so it can prove that to the command."""
+    """The first message only starts the login. The next one has the proof that is made from the password."""
     # The body is the method, a zero byte, four bytes of size, and `n,,n=,r=...`.
-    client_first = body.split(b"\0", 1)[1][4:].split(b",", 2)[2]
+    method, rest = body.split(b"\0", 1)
+    client_first = rest[4:].split(b",", 2)[2]
     salt = secrets.token_bytes(16)
     nonce = client_first[client_first.index(b"r=") :] + b"x"
     server_first = nonce + b",s=" + base64.b64encode(salt) + b",i=%d" % ITERATIONS
     _send(talk, (b"R", struct.pack("!I", SASL_CONTINUE) + server_first))
 
-    client_last = _receive(talk)[1].rsplit(b",p=", 1)[0]
+    client_last, _, proof = _receive_login(talk).partition(b",p=")
+    if proof:
+        talk.reach(Reached.BOUND_LOGIN if method.endswith(b"-PLUS") else Reached.LOGIN_ANSWER)
+    if talk.server is not Server.RIGHT:
+        talk.hang_up()
+
+    # The right server knows the made-up password too, so it can prove that to the command.
     salted = hashlib.pbkdf2_hmac("sha256", talk.password, salt, ITERATIONS)
     server_key = hmac.digest(salted, b"Server Key", "sha256")
     signature = hmac.digest(server_key, b",".join([client_first, server_first, client_last]), "sha256")
@@ -147,44 +155,59 @@ def _answer_questions(talk: Conversation) -> None:
     facts = [(b"S", name + b"\0" + SETTINGS[name] + b"\0") for name in TELLS_AT_LOGIN]
     _send(talk, (b"R", bytes(4)), *facts, (b"S", b"client_encoding\0UTF8\0"), (b"K", bytes(8)), READY)
 
-    # A command can prepare several statements first, and ask for their answers after that.
-    prepared: dict[bytes, tuple[bytes | None, list[Message]]] = {}
-    value: bytes | None = None
-    columns: list[Message] = []
+    # A command can prepare several statements first, open a portal for each one, and read them after that.
+    prepared: dict[bytes, Result] = {}
+    portals: dict[bytes, Result] = {}
     while True:
         kind, body = _receive(talk)
         if kind == b"X":
             return
-        if kind in (b"Q", b"P"):
-            value = answer(talk, body, DIALECT)
-            columns = [] if value is None else [_column(column_name(body), _type_of(value))]
-        if kind == b"P":
-            prepared[body.split(b"\0")[0]] = value, columns
-        elif kind == b"B":
-            value, columns = prepared.get(body.split(b"\0")[1], (None, []))
-            if value and body.endswith(b"\0\1\0\1"):  # The command wants one binary column, and not text.
-                value, columns = _binary(value), [_as_binary(column) for column in columns]
-        elif kind == b"D" and body[:1] == b"S":
-            value, columns = prepared.get(body[1:].split(b"\0")[0], (None, []))
-
-        rows: list[Message] = [(b"C", b"SET\0" if value is None else b"SELECT 1\0")]
-        if value:
-            rows.insert(0, (b"D", struct.pack("!HI", 1, len(value)) + value))
         if kind == b"Q":
-            _send(talk, *columns, *rows, READY)
+            result = _result(talk, body)
+            _send(talk, *result.columns, *result.rows(), READY)
         elif kind == b"P":
+            prepared[body.split(b"\0")[0]] = _result(talk, body)
             _send(talk, (b"1", b""))
         elif kind == b"B":
+            portal, statement = body.split(b"\0")[:2]
+            result = prepared.get(statement, NO_RESULT)
+            if result.value and body.endswith(b"\0\1\0\1"):  # The command wants one binary column, not text.
+                result = Result(_binary(result.value), [_as_binary(column) for column in result.columns])
+            portals[portal] = result
             _send(talk, (b"2", b""))
+        elif kind == b"D":
+            is_statement, name = body[:1] == b"S", body[1:].split(b"\0")[0]
+            result = (prepared if is_statement else portals).get(name, NO_RESULT)
+            parameters = [(b"t", bytes(2))] if is_statement else []
+            _send(talk, *parameters, *(result.columns or [(b"n", b"")]))
+        elif kind == b"E":
+            _send(talk, *portals.get(body.split(b"\0")[0], NO_RESULT).rows())
         elif kind == b"C":
             _send(talk, (b"3", b""))
-        elif kind == b"E":
-            _send(talk, *rows)
         elif kind == b"S":
             _send(talk, READY)
-        elif kind == b"D":
-            parameters = [(b"t", bytes(2))] if body[:1] == b"S" else []
-            _send(talk, *parameters, *(columns or [(b"n", b"")]))
+
+
+@dataclass(frozen=True)
+class Result:
+    """The answer to one question: one value, or empty bytes for zero rows, or None for no answer."""
+
+    value: bytes | None
+    columns: list[Message]
+
+    def rows(self) -> list[Message]:
+        if self.value is None:
+            return [(b"C", b"SET\0")]
+        row = [(b"D", struct.pack("!HI", 1, len(self.value)) + self.value)] if self.value else []
+        return [*row, (b"C", b"SELECT 1\0")]
+
+
+NO_RESULT = Result(None, [])
+
+
+def _result(talk: Conversation, question: bytes) -> Result:
+    value = answer(talk, question, DIALECT)
+    return Result(value, [] if value is None else [_column(column_name(question), _type_of(value))])
 
 
 def _type_of(value: bytes) -> int:

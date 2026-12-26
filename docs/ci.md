@@ -43,8 +43,9 @@ import sys
 from decoyserver import Answer, check
 
 
-def test_the_app_checks_its_database():
-    report = check("postgres", [sys.executable, "connect.py", "{url}"])
+def test_the_app_checks_its_database(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "{url}")
+    report = check("postgres", [sys.executable, "connect.py"])
     assert report.answer is Answer.GOOD, report.reason
 ```
 

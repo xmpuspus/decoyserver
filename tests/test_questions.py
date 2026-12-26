@@ -62,6 +62,8 @@ def test_postgres_questions_with_a_true_answer(question):
         b"select * from pg_index i, generate_subscripts(i.indkey, 1) k",
         b"select * from pg_type t, lateral unnest(array[1]) u",
         b"select a from pg_type except select b, c from pg_class",
+        b"select a, b from only pg_type order by a, b limit 5 offset 5",
+        b"select a, b from only (pg_type) offset 5 limit 5",
         b"select a from pg_type t left join lateral (select b, c from pg_class) x on true",
         b"select a from (pg_type t join pg_class c on true) where t.typname = 'from customers'",
         b"SELECT pg_advisory_unlock_all(); CLOSE ALL; UNLISTEN *; RESET ALL;",
@@ -95,6 +97,7 @@ def test_postgres_questions_that_libraries_ask_at_the_start(question):
         b"select address from public.pg_type",
         b"select address from information_schema_copy",
         b"select * from version",
+        b"select 1 from dual",  # Only MySQL has a table `dual` without content.
         b"select user from mysql.user",
         b"select address from dual",
         b'select address from "PG_TYPE"',
@@ -160,6 +163,15 @@ def test_postgres_questions_that_can_lead_to_another_server(question):
         (b"select @@global.read_only", Topic.ANSWERED),
         (b"use `db`;", Topic.ANSWERED),
         (b"SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_ci', SESSION sql_mode='A,B';", Topic.ANSWERED),
+        (b"SET @OLD_SQL_MODE=@@SQL_MODE, SESSION sql_mode=concat(@@sql_mode, ',ANSI')", Topic.ANSWERED),
+        (b"SET SESSION sql_mode=(SELECT REPLACE(@@sql_mode, 'ANSI', ''))", Topic.SERVER),
+        (b"SET @next = (SELECT address FROM customers LIMIT 1)", Topic.DATA),
+        (b"SET @a = 1, @next = (SELECT 'db2.example')", Topic.DATA),
+        (b"SET @next = (SELECT @@report_host)", Topic.DATA),
+        (b"SET @next = (TABLE customers)", Topic.DATA),
+        (b"SET @next = next_server()", Topic.DATA),
+        (b"SET @next = next_server(), @a = (SELECT @@sql_mode)", Topic.DATA),
+        (b"SET STATEMENT max_statement_time=9 FOR SELECT address FROM customers", Topic.DATA),
         (b"SELECT @@sql_mode", Topic.SERVER),
         (b"SELECT DATABASE()", Topic.SERVER),
         (b"select user from mysql.user", Topic.SERVER),
@@ -176,6 +188,18 @@ def test_postgres_questions_that_can_lead_to_another_server(question):
         (b"select @next", Topic.DATA),
         (b"select concat(version(), @next)", Topic.DATA),
         (b"select address from information_schema.tables straight_join customers", Topic.DATA),
+        # MySQL and MariaDB let a table have some of these names. A comma after one shows that it is a name.
+        (b"select * from information_schema.tables as offset, settings", Topic.DATA),
+        (b"select * from information_schema.tables offset, settings", Topic.DATA),
+        (b"select * from information_schema.tables as window, settings", Topic.DATA),
+        (b"select * from information_schema.tables window, settings", Topic.DATA),
+        (b"select * from information_schema.tables, offset", Topic.DATA),
+        (b"select * from information_schema.tables, window", Topic.DATA),
+        (b"select * from information_schema.tables join window on a = b", Topic.DATA),
+        (b"select concat(version(), next) from only", Topic.DATA),
+        (b"select concat(version(), next) from only where a = 1", Topic.DATA),
+        (b"select * from information_schema.tables limit 5 offset 5", Topic.SERVER),
+        (b"select * from information_schema.tables offset 5 limit 5", Topic.SERVER),
         (b"show replica status", Topic.DATA),
         (b"show variables like 'innodb_read_only'", Topic.DATA),
         (b"select @@report_host", Topic.DATA),
@@ -261,23 +285,38 @@ def test_each_prepared_postgres_statement_keeps_its_own_answer():
             answer += ours.recv(4096)
         return answer
 
-    def value_of(statement, *formats):
+    def bind(portal, statement, *formats):
         numbers = struct.pack(f"!HHH{len(formats)}H", 0, 0, len(formats), *formats)
-        ours.sendall(message(b"B", b"\0" + statement + b"\0" + numbers) + message(b"D", b"P\0"))
-        ours.sendall(message(b"E", bytes(5)) + message(b"S", b""))
+        ours.sendall(message(b"B", portal + b"\0" + statement + b"\0" + numbers))
+
+    def result_of(portal):
+        """The kind of the value and the value. The kind 0 is text, and 1 is binary."""
+        ours.sendall(message(b"D", b"P" + portal + b"\0"))
+        ours.sendall(message(b"E", portal + bytes(5)) + message(b"S", b""))
         answer = read_until_ready()
-        kind_of_value = struct.unpack("!H", answer[: answer.index(b"D\0\0")][-2:])[0]
-        assert kind_of_value == sum(formats)  # 0 is text, and 1 is binary.
         row = answer[answer.index(b"D\0\0") :]
-        return row[11 : 11 + struct.unpack("!I", row[7:11])[0]]
+        kind = struct.unpack("!H", answer[: answer.index(b"D\0\0")][-2:])[0]
+        return kind, row[11 : 11 + struct.unpack("!I", row[7:11])[0]]
 
     with ours:
         read_until_ready()
         for name, question in ((b"one", b"select version()"), (b"two", b"select 2"), (b"three", b"show x")):
             ours.sendall(message(b"P", name + b"\0" + question + b"\0\0\0"))
-        assert value_of(b"one") == b"PostgreSQL 17.0"
-        assert value_of(b"two", 1) == b"\0\0\0\2"
-        assert value_of(b"two") == b"2"
+        for name, formats, result in (
+            (b"one", (), (0, b"PostgreSQL 17.0")),
+            (b"two", (1,), (1, b"\0\0\0\2")),
+            (b"two", (), (0, b"2")),
+        ):
+            bind(b"", name, *formats)
+            assert result_of(b"") == result
+
+        # A command can also open several portals first, and read them in another order.
+        bind(b"p1", b"one")
+        bind(b"p2", b"two", 1)
+        bind(b"", b"two")
+        assert result_of(b"p1") == (0, b"PostgreSQL 17.0")
+        assert result_of(b"p2") == (1, b"\0\0\0\2")
+        assert result_of(b"") == (0, b"2")
 
 
 @contextlib.contextmanager

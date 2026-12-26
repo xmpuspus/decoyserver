@@ -42,10 +42,9 @@ def speak(talk: Conversation) -> None:
             _say(talk, b"235 ok" if talk.server is Server.RIGHT else b"535 no")
         elif word == b"DATA":
             _say(talk, b"354 go")
-            line = _line(talk)
-            talk.reach(Reached.MAIL)
-            while line != b".":
-                line = _line(talk)
+            while (line := _line(talk)) != b".":
+                if line:
+                    talk.reach(Reached.MAIL)
             _say(talk, b"250 ok")
         else:
             _say(talk, b"250 ok")

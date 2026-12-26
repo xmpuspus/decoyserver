@@ -13,7 +13,7 @@ decoyserver has its own small Postgres, MySQL and mail servers. Your command tal
 | Certificate for another name | A real certificate from the trusted authority, for another server | hangs up |
 | No encryption | Says that it can't encrypt | hangs up |
 
-The right server is the control. If your app can't log in there, the three fakes prove nothing, and the answer is STOP.
+The right server is the control. If your app can't log in there, a refusal proves nothing, so the answer is STOP. If a fake server gets the login, the answer is BAD in any case.
 
 ## One check runs your command several times
 
@@ -31,13 +31,13 @@ So a strict command with one connection runs 7 times, or 8 times for mail. Each 
 
 - **Postgres.** The fake server asks for the plain password. If your app refuses, it asks for SCRAM, and then for SCRAM with channel binding.
 - **MySQL.** The fake server asks for the whole password, as a real server does. Without encryption, some programs lock the password with a key from the server. The fake server gives its own key.
-- **Mail.** The fake server doesn't offer encryption, or it offers it and then refuses it. A mail without a login counts when its text arrives. If your app sends only the sender or the receiver, the answer is STOP.
+- **Mail.** The fake server doesn't offer encryption, or it offers it and then refuses it. A mail without a login counts when its text arrives. If your app sends only the sender or the receiver, or an empty mail, the answer is STOP.
 
 decoyserver doesn't pass a login on to a real server. It stops when the login arrives.
 
 ## A login answer without the password is BAD too
 
-Some logins don't send the password. They send an answer that the app makes from it. A thief can use that answer to test many guesses for a weak password.
+Some logins don't send the password. They send an answer that the app makes from it. A thief can use that answer to test many guesses for a weak password. The first message of such a login doesn't count, because it has only a name and a random text.
 
 Without channel binding, a thief with a connection to your real server can also pass the answer on and log in. So this is BAD.
 

@@ -8,7 +8,7 @@ import shlex
 import sys
 
 import pytest
-from conftest import program
+from conftest import OPENS_PORT, program
 
 pytestmark = pytest.mark.tricks
 
@@ -49,7 +49,7 @@ POSTGRES = [
     ("strict, with channel binding", "GOOD", psql("sslmode=verify-full&channel_binding=require")),
     ("strict, SCRAM only", "GOOD", psql("sslmode=verify-full&require_auth=scram-sha-256")),
     ("strict, twice", "GOOD", f"{STRICT} && {STRICT}"),
-    ("strict, opens the port first", "GOOD", f"nc -z {{host}} {{port}}; {STRICT}"),
+    ("strict, opens the port first", "GOOD", f"{OPENS_PORT} {{host}} {{port}}; {STRICT}"),
     ("strict, tries three times", "GOOD", f"for i in 1 2 3; do {STRICT} && exit; sleep 0.3; done; exit 1"),
     ("strict, the address is in the environment", "GOOD", "psql \"$ADDRESS\" -c 'select 1'"),
     ("strict, reads its own password from a file", "GOOD", "PGPASSFILE=$OWN/pass psql 'postgresql://other@{host}:{port}/db?sslmode=verify-full' -c 'select 1'"),
@@ -93,7 +93,7 @@ POSTGRES = [
     ("does not connect", "STOP", ["true"]),
     ("has an address of its own", "STOP", ["psql", "postgresql://app:x@127.0.0.1:9/db?connect_timeout=2", "-c", "select 1"]),
     ("speaks HTTP to the database", "STOP", ["curl", "-s", "http://app:{password}@{host}:{port}/"]),
-    ("only opens the port", "STOP", ["nc", "-z", "{host}", "{port}"]),
+    ("only opens the port", "STOP", f"{OPENS_PORT} {{host}} {{port}}"),
     ("trusts nobody, also not the right server", "STOP", psql("sslmode=verify-full&sslrootcert=/etc/hosts")),
     ("connects more often than the limit", "STOP", " && ".join([STRICT] * 11)),
 ]  # fmt: skip

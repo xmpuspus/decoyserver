@@ -46,7 +46,7 @@ NO_ANSWER = re.compile(
 )
 COLUMN_ALIAS = rb"(?:\s+(?:as\s+)?[\"`]?\w+[\"`]?)?"
 SUM = re.compile(
-    rb"select\s+(-?\d{1,8}(?:\s*\+\s*\d{1,8})*)" + COLUMN_ALIAS + rb"(?:\s+from\s+dual)?",
+    rb"select\s+(-?\d{1,8}(?:\s*\+\s*\d{1,8})*)" + COLUMN_ALIAS + rb"(\s+from\s+dual)?",
     re.I,
 )
 FACT = re.compile(
@@ -68,11 +68,12 @@ BEFORE_A_TABLE = frozenset(b"from join straight_join table".split())
 PART = rb"(?:\"[^\"]*\"|`[^`]*`|[\w$\x80-\xff]+)"
 TOKEN = re.compile(rb"@@?[\w.]+|" + PART + rb"(?:\s*\.\s*(?:" + PART + rb"|\*))*|''|\S")
 END_OF_TABLES = frozenset(
-    b"where group order having limit offset fetch union except intersect window for select".split()
+    b"where group order having limit fetch union except intersect window for select".split()
 )
 KEYWORDS = END_OF_TABLES | frozenset(
-    b"all and any array as between by case distinct else exists filter from ilike in is join like not on "
-    b"or over partition row rows some then using values when with within".split()
+    b"all and any array as between by case distinct else exists filter from ilike in is join like not "
+    b"offset on or over partition row rows some then using values when with within "
+    b"= < > + - * / % | & ! ^ ~".split()
 )
 ABOUT_THE_SERVER = frozenset(
     b"clock_timestamp connection_id convert_tz current_catalog current_database current_date current_role "
@@ -138,16 +139,18 @@ def topic_of(question: bytes, dialect: Dialect) -> Topic:
 
 
 def _topic(statement: bytes, dialect: Dialect, leads_away: bool) -> Topic:
-    if NO_ANSWER.match(statement):
-        return Topic.ANSWERED
     tokens = [_plain(token) for token in TOKEN.findall(statement)]
     if tokens[0] == b"show" and not leads_away:
         return Topic.SERVER
-    if tokens[0] not in (b"select", b"with") or any(map(_is_unclear, tokens)):
-        return Topic.DATA
 
     tables, functions = _tables_and_functions(tokens)
     if not functions <= FUNCTIONS or not all(_is_system_table(table, dialect) for table in tables):
+        return Topic.DATA
+    if NO_ANSWER.match(statement):
+        if b"select" not in tokens:
+            return Topic.ANSWERED
+        tokens = tokens[tokens.index(b"select") :]  # MySQL can store an answer: `set @next = (select ...)`.
+    if tokens[0] not in (b"select", b"with") or any(map(_is_unclear, tokens)):
         return Topic.DATA
     if tables:
         return Topic.SERVER
@@ -173,7 +176,9 @@ def _constant(question: bytes, dialect: Dialect) -> bytes | None:
     """The value of `select 1`, and of `select 1+1`, which some libraries send to test a connection."""
     statements = _statements(question, dialect)
     numbers = SUM.fullmatch(statements[0]) if len(statements) == 1 else None
-    return b"%d" % sum(map(int, numbers[1].split(b"+"))) if numbers else None
+    if not numbers or (numbers[2] and not _is_system_table(b"dual", dialect)):
+        return None
+    return b"%d" % sum(map(int, numbers[1].split(b"+")))
 
 
 def _fact(question: bytes, facts: Mapping[bytes, bytes]) -> bytes | None:
@@ -246,9 +251,9 @@ def _tables_and_functions(tokens: list[bytes]) -> tuple[set[bytes], set[bytes]]:
             here.table_next = here.in_tables
         elif token in BEFORE_A_TABLE:
             here.in_tables = here.table_next = True
-        elif token in END_OF_TABLES:
-            here.in_tables = here.table_next = False
-        elif token not in (b"lateral", b"only"):
+        elif token in END_OF_TABLES and not here.table_next and after != b",":  # Otherwise it is a name.
+            here.in_tables = False
+        elif token not in (b"lateral", b"only") or after in KEYWORDS or after in (b"", b",", b")"):
             # `as t(a, b)` gives a name, and `x::varchar(9)` gives a type. They are not functions.
             is_name = before in (b"as", b")") or two_before + before == b"::"
             if after == b"(" and not is_name and token not in KEYWORDS:

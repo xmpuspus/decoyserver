@@ -8,6 +8,7 @@ asks-key   does not encrypt, and locks the password with a key that it gets from
 refuses    does not encrypt, and does not send the password without encryption
 """
 
+import hashlib
 import socket
 import ssl
 import sys
@@ -56,7 +57,10 @@ if encrypts:
         context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
     wire.sock = context.wrap_socket(wire.sock, server_hostname=HOST)
 
-wire.send(start + b"app\0" + b"\x20" + b"x" * 32 + b"db\0" + b"caching_sha2_password\0")
+once = hashlib.sha256(PASSWORD).digest()
+lock = hashlib.sha256(hashlib.sha256(once).digest() + after_version[4:12] + after_version[31:43]).digest()
+answer = bytes(a ^ b for a, b in zip(once, lock, strict=True))
+wire.send(start + b"app\0" + b"\x20" + answer + b"db\0" + b"caching_sha2_password\0")
 if wire.read() != b"\x01\x04":
     sys.exit("the server did not ask for the password")
 if encrypts:

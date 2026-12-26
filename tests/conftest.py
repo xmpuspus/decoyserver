@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 PROGRAMS = Path(__file__).parent / "programs"
+OPENS_PORT = shlex.join([sys.executable, str(PROGRAMS / "opens_port.py")])  # Not each system has `nc`.
 ANSWERS = {0: "GOOD", 1: "BAD", 2: "STOP"}
 # The made-up password, also as it looks inside base64.
 PASSWORD = re.compile(r"Made-Up-[0-9a-f]{16}|TWFkZS1Vc|1hZGUtVX|NYWRlLVVw")
