@@ -163,6 +163,7 @@ class _Turns:
             if self.lab.port:  # Only one run at a time can listen on a fixed port.
                 self.close()
             self.runs[attempt] = Run(self.lab, attempt, self.right_login)
+            self.runs[attempt].play()
         return self.runs[attempt]
 
 

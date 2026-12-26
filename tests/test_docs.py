@@ -29,8 +29,9 @@ from urllib.parse import urlsplit
 @contextlib.contextmanager
 def connect(url):
     at = urlsplit(url)
+    habit = "strict" if at.query == "sslmode=verify-full" else "weak"  # As in the real psycopg.
     words = [sys.executable, {str(PROGRAMS / "postgres_client.py")!r}]
-    words += [at.hostname, str(at.port), at.password, "strict"]
+    words += [at.hostname, str(at.port), at.password, habit]
     yield SimpleNamespace(execute=lambda question: subprocess.run([*words, question], check=True))
 """
 

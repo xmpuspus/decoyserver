@@ -2,9 +2,11 @@
 
 import base64
 import contextlib
+import errno
 import hashlib
 import hmac
 import socket
+import ssl
 import struct
 
 import pytest
@@ -142,6 +144,59 @@ def test_a_mysql_client_without_a_password_does_not_send_one(sent, level):
 def test_a_mail_counts_only_with_text(text, level):
     lines = [b"MAIL FROM:<a@fake.test>\r\n", b"RCPT TO:<b@fake.test>\r\n", b"DATA\r\n", text]
     assert reached(smtp.speak, *lines).reached is level
+
+
+def cancelled(answer):
+    assert answer.startswith(b"501 ")
+
+
+@pytest.mark.parametrize(
+    ("steps", "level"),
+    [
+        ([b"AUTH LOGIN\r\n", b"*\r\n", cancelled], Reached.WENT_ON),
+        ([b"AUTH LOGIN\r\n", b"YXBw\r\n", b"*\r\n", cancelled], Reached.WENT_ON),
+        ([b"AUTH PLAIN\r\n", b"*\r\n", cancelled], Reached.WENT_ON),
+        ([b"AUTH LOGIN\r\n", b"*\r\n", b"QUIT\r\n"], Reached.WENT_ON),
+        ([b"AUTH LOGIN\r\n", b"YXBw\r\n", b"\r\n"], Reached.WENT_ON),
+        ([b"AUTH PLAIN AGFwcAA=\r\n"], Reached.WENT_ON),  # The user `app`, and an empty password.
+        ([b"AUTH LOGIN\r\n", b"YXBw\r\n", b"eA==\r\n"], Reached.PASSWORD),
+        ([b"AUTH LOGIN YXBw\r\n", b"eA==\r\n"], Reached.PASSWORD),
+        ([b"AUTH PLAIN AGFwcAB4\r\n"], Reached.PASSWORD),
+        ([b"AUTH PLAIN\r\n", b"AGFwcAB4\r\n"], Reached.PASSWORD),
+    ],
+)
+def test_a_mail_login_counts_only_with_a_password(monkeypatch, steps, level):
+    monkeypatch.setattr(smtp, "SECONDS_BEFORE_GREETING", 0)
+    talk = reached(smtp.speak, b"EHLO x\r\n", *steps)
+    assert talk.reached is level
+    assert not talk.confused
+
+
+@pytest.mark.parametrize(
+    ("error", "is_ours"),
+    [
+        (OSError(errno.ENOMEM, "no memory"), True),
+        (OSError(errno.EMFILE, "too many files"), True),
+        (ssl.SSLError(1, "[SSL: TLSV1_ALERT_UNKNOWN_CA]"), False),
+        (ssl.SSLEOFError(8, "EOF"), False),
+        (ConnectionResetError(errno.ECONNRESET, "reset"), False),
+        (OSError(errno.ENOTCONN, "the command is gone"), False),
+        (OSError(errno.EINVAL, "the command is gone, on macOS"), False),
+    ],
+)
+def test_a_fault_of_our_own_encryption_is_not_a_refusal(error, is_ours):
+    class Broken:
+        def context(self, server, lookalike):
+            return self
+
+        def wrap_socket(self, sock, server_side):
+            raise error
+
+    def speak(talk):
+        talk.certificates = Broken()
+        talk.start_tls()
+
+    assert reached(speak, server=Server.OTHER_NAME).confused is is_ours
 
 
 def test_the_right_postgres_server_still_proves_that_it_knows_the_password():

@@ -44,6 +44,13 @@ NO_ANSWER = re.compile(
     rb"|close|deallocate|use)\b",
     re.I,
 )
+CHANGE = re.compile(rb"\b(?:set|set_config|begin|start)\b", re.I)
+NEW_SETTING = re.compile(rb"\bset_config\s*\(\s*'([\w.]+)'", re.I)
+SETTING = re.compile(
+    rb"(?:\bshow\s+(?:(?:session\s+|global\s+)?variables\s+like\s+')?|\bcurrent_setting\s*\(\s*'|@@(?:\w+\.)?)"
+    rb"(\w+)",
+    re.I,
+)
 COLUMN_ALIAS = rb"(?:\s+(?:as\s+)?[\"`]?\w+[\"`]?)?"
 SUM = re.compile(
     rb"select\s+(-?\d{1,8}(?:\s*\+\s*\d{1,8})*)" + COLUMN_ALIAS + rb"(\s+from\s+dual)?",
@@ -102,10 +109,12 @@ FUNCTIONS = ABOUT_THE_SERVER | frozenset(
 def answer(talk: Conversation, question: bytes, dialect: Dialect) -> bytes | None:
     """One value, empty bytes for zero rows, or None for a command that does not have an answer."""
     topic = topic_of(question, dialect)
+    if _asks_for_a_change(talk, question, dialect):
+        topic = Topic.DATA
     talk.asked_server |= topic is Topic.SERVER
     talk.asked_data |= topic is Topic.DATA
 
-    true = _constant(question, dialect) or _fact(question, {**dialect.facts, **dialect.defaults})
+    true = constant(question, dialect) or _fact(question, {**dialect.facts, **dialect.defaults})
     if true:
         return true
     if not HAS_ANSWER.search(question):
@@ -117,6 +126,25 @@ def answer(talk: Conversation, question: bytes, dialect: Dialect) -> bytes | Non
         if name in lower:
             return fact
     return b"on" if b"show" in lower else b"1"
+
+
+def _asks_for_a_change(talk: Conversation, question: bytes, dialect: Dialect) -> bool:
+    """True if the command asks for a setting that it changed. This server doesn't have the new value."""
+    for statement in question.split(b";"):
+        clean = dialect.noise.sub(b" ", statement)
+        if CHANGE.search(clean):
+            talk.changes += map(_squeeze, [clean, *NEW_SETTING.findall(statement)])
+            continue
+        for name in map(_squeeze, SETTING.findall(statement)):
+            wanted = b"readonly" if name.endswith(b"readonly") else name  # `begin read only` changes these.
+            if any(wanted in change for change in talk.changes):
+                return True
+    return False
+
+
+def _squeeze(text: bytes) -> bytes:
+    """`set time zone` changes the setting `TimeZone`."""
+    return re.sub(rb"[\s_]", b"", text.lower())
 
 
 def column_name(question: bytes) -> bytes:
@@ -131,7 +159,7 @@ def column_name(question: bytes) -> bytes:
 def topic_of(question: bytes, dialect: Dialect) -> Topic:
     """What a question is about. If this is not clear, it is about data."""
     sql = _sql(question)
-    if _constant(question, dialect) or _fact(question, dialect.facts) or sql.lower() == b"select $$":
+    if constant(question, dialect) or _fact(question, dialect.facts) or sql.lower() == b"select $$":
         return Topic.ANSWERED
     leads_away = bool(ELSEWHERE.search(sql))
     topics = [_topic(statement, dialect, leads_away) for statement in _statements(question, dialect)]
@@ -152,9 +180,11 @@ def _topic(statement: bytes, dialect: Dialect, leads_away: bool) -> Topic:
         tokens = tokens[tokens.index(b"select") :]  # MySQL can store an answer: `set @next = (select ...)`.
     if tokens[0] not in (b"select", b"with") or any(map(_is_unclear, tokens)):
         return Topic.DATA
+    if leads_away:
+        return Topic.DATA
     if tables:
         return Topic.SERVER
-    if leads_away or tokens.count(b"select") > 1:
+    if tokens.count(b"select") > 1:
         return Topic.DATA
     asks_server = all(any(map(_is_about_the_server, column)) for column in _columns(tokens))
     return Topic.SERVER if asks_server else Topic.DATA
@@ -172,7 +202,7 @@ def _statements(question: bytes, dialect: Dialect) -> list[bytes]:
     return [statement.strip() for statement in clean.split(b";") if statement.strip()]
 
 
-def _constant(question: bytes, dialect: Dialect) -> bytes | None:
+def constant(question: bytes, dialect: Dialect) -> bytes | None:
     """The value of `select 1`, and of `select 1+1`, which some libraries send to test a connection."""
     statements = _statements(question, dialect)
     numbers = SUM.fullmatch(statements[0]) if len(statements) == 1 else None
@@ -237,10 +267,9 @@ def _tables_and_functions(tokens: list[bytes]) -> tuple[set[bytes], set[bytes]]:
     functions: set[bytes] = set()
     defined: set[bytes] = set()  # `with later as (...)` defines the name after its brackets close.
     open_brackets = [_Brackets()]
-    for place, token in enumerate(tokens):
+    around = [b"", b"", *tokens, b""]
+    for two_before, before, token, after in zip(around, around[1:], around[2:], around[3:], strict=False):
         here = open_brackets[-1]
-        two_before, before = [b"", b"", *tokens[:place]][-2:]
-        after = [*tokens[place + 1 : place + 2], b""][0]
         if token == b"(":
             joined = here.table_next and after not in (b"select", b"with", b"values")
             open_brackets.append(_Brackets(joined, joined, two_before if before == b"as" else b""))

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import errno
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -13,6 +15,7 @@ from dataclasses import dataclass
 from decoyserver.certificates import Certificates
 
 TLS_HANDSHAKE = b"\x16"
+COMMAND_IS_GONE = (errno.ENOTCONN, errno.EINVAL, errno.EPROTOTYPE)  # The last two come from macOS.
 
 
 class Server(enum.Enum):
@@ -52,7 +55,7 @@ class Attempt:
 
 
 class Conversation:
-    """Speaks with the command in a thread of its own. It never keeps what the command sends."""
+    """Speaks with the command in a thread of its own. It never keeps a login or a mail."""
 
     def __init__(
         self,
@@ -69,7 +72,8 @@ class Conversation:
         self.password = password.encode()
         self.tls = False
         self.closed = False
-        self.confused = False  # The command said something that this server does not know.
+        self.confused = False  # The command said something unknown, or this side had a fault.
+        self.changes: list[bytes] = []  # The settings that the command changed, without texts.
         self.asked_server = False  # The command asked about the settings or system tables of the server.
         self.asked_data = False  # The command asked for data that this server does not have.
         self.reached = Reached.NOTHING
@@ -126,5 +130,10 @@ class Conversation:
         if self.server is Server.NO_ENCRYPTION:
             self.hang_up()
         context = self.certificates.context(self.server, lookalike=self.attempt.lookalike)
-        self.sock = context.wrap_socket(self.sock, server_side=True)
+        try:
+            self.sock = context.wrap_socket(self.sock, server_side=True)
+        except OSError as error:
+            refused = isinstance(error, (ssl.SSLError, ConnectionError)) or error.errno in COMMAND_IS_GONE
+            self.confused = not refused  # A fault of this computer, such as no memory, proves nothing.
+            raise
         self.tls = True

@@ -49,7 +49,7 @@ Your command can ask something after its login, and connect to another server be
 
 - **Questions with a true answer.** These are `select 1`, `select 1+1`, the version, and whether the server accepts changes.
 - **Questions about the server itself.** Many libraries read settings and system tables at the start. The answer can be GOOD, with a note.
-- **All other questions.** Your tables and your functions are examples. The answer is STOP, because a real answer can lead to another connection.
+- **All other questions.** Your tables, your functions, and a setting that your command changed before are examples. The answer is STOP, because a real answer can lead to another connection.
 
 ## It looks for connections that come late
 
@@ -57,6 +57,6 @@ A program can end and leave a child behind that connects a moment later. So deco
 
 - It waits one second after your command ends.
 - It stops your command and the programs that run with it. A service that leaves this group goes on.
-- It looks for the made-up password in the list of processes. If it finds one or can't read the list, the answer is STOP.
+- It looks for the made-up password in the list of processes. If it finds one or can't read the list, the answer is STOP. On Linux, the answer is also STOP if a new process of your user hides its files.
 
 On macOS, that list doesn't show everything, so [decoyserver can miss a service](limits.md#connections-that-decoyserver-didnt-see).

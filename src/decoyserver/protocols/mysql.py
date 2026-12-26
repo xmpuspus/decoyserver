@@ -152,9 +152,10 @@ def _answer_questions(talk: Conversation, number: int, data: bytes) -> None:
 
         value, columns = None, 0
         if kind in (QUERY, PREPARE):
+            clean = DIALECT.noise.sub(b"", question)
             value = answer(talk, question, DIALECT)
             if value is not None:
-                columns = min(question.count(b",") + 1, MOST_COLUMNS)  # Enough for the question, or more.
+                columns = min(clean.count(b",") + 1, MOST_COLUMNS)  # Enough for the question, or more.
         elif kind == EXECUTE:
             value, columns = prepared.get(question[:4], (None, 0))
 
@@ -163,7 +164,7 @@ def _answer_questions(talk: Conversation, number: int, data: bytes) -> None:
         elif kind == PREPARE:
             statement = struct.pack("<I", len(prepared) + 1)
             prepared[statement] = value, columns
-            parameters = DIALECT.noise.sub(b"", question).count(b"?")
+            parameters = clean.count(b"?")
             packets = [b"\0" + statement + struct.pack("<HHBH", columns, parameters, 0, 0)]
             for count in (parameters, columns):
                 packets += [*[COLUMN] * count, END] if count else []

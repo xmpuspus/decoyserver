@@ -15,13 +15,15 @@ import struct
 from dataclasses import dataclass
 
 from decoyserver.conversation import Conversation, Reached, Server
-from decoyserver.protocols.questions import Dialect, answer, column_name
+from decoyserver.protocols.questions import Dialect, answer, column_name, constant
 
 CANCEL_REQUEST, SSL_REQUEST, GSS_REQUEST = 80877102, 80877103, 80877104
 PROTOCOL_3 = 3
 ASK_PASSWORD, ASK_SASL, SASL_CONTINUE, SASL_FINAL = 3, 10, 11, 12
 READY = (b"Z", b"I")
 YES_OR_NO, NUMBER, TEXT = 16, 23, 25
+CAST = re.compile(rb"(?:::\s*|\bas\s+(?=\w+\s*\)))(\w+)", re.I)  # `x::int` and `cast(x as int)`
+NUMBER_CASTS = {b"int", b"int4", b"integer"}
 ITERATIONS = 4096
 SETTINGS = {
     b"server_version_num": b"170000",
@@ -172,7 +174,8 @@ def _answer_questions(talk: Conversation) -> None:
             portal, statement = body.split(b"\0")[:2]
             result = prepared.get(statement, NO_RESULT)
             if result.value and body.endswith(b"\0\1\0\1"):  # The command wants one binary column, not text.
-                result = Result(_binary(result.value), [_as_binary(column) for column in result.columns])
+                columns = [_as_binary(column) for column in result.columns]
+                result = Result(_binary(result.value, result.kind), columns)
             portals[portal] = result
             _send(talk, (b"2", b""))
         elif kind == b"D":
@@ -194,6 +197,7 @@ class Result:
 
     value: bytes | None
     columns: list[Message]
+    kind: int = TEXT
 
     def rows(self) -> list[Message]:
         if self.value is None:
@@ -207,18 +211,29 @@ NO_RESULT = Result(None, [])
 
 def _result(talk: Conversation, question: bytes) -> Result:
     value = answer(talk, question, DIALECT)
-    return Result(value, [] if value is None else [_column(column_name(question), _type_of(value))])
+    if value is None:
+        return NO_RESULT
+    kind = _type_of(question, value)
+    talk.asked_data |= kind is None
+    return Result(value, [_column(column_name(question), kind or TEXT)], kind or TEXT)
 
 
-def _type_of(value: bytes) -> int:
+def _type_of(question: bytes, value: bytes) -> int | None:
+    """The question decides the type, as in a real server. None if this server can't give that type."""
+    casts = {cast.lower() for cast in CAST.findall(question)}
+    is_number = value.lstrip(b"-").isdigit()
+    if not value:
+        return TEXT
+    if constant(question, DIALECT) or (casts and casts <= NUMBER_CASTS and is_number):
+        return NUMBER
     if value == SETTINGS[b"pg_is_in_recovery"]:
-        return YES_OR_NO
-    is_number = value.lstrip(b"-").isdigit() and value not in SETTINGS.values()
-    return NUMBER if is_number else TEXT
+        return None if casts else YES_OR_NO
+    if casts:
+        return TEXT if casts == {b"text"} else None
+    return NUMBER if is_number and value not in SETTINGS.values() else TEXT
 
 
-def _binary(value: bytes) -> bytes:
-    kind = _type_of(value)
+def _binary(value: bytes, kind: int) -> bytes:
     if kind == NUMBER:
         return struct.pack("!i", int(value))
     return b"\0" if kind == YES_OR_NO else value

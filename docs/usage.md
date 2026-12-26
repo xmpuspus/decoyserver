@@ -155,4 +155,4 @@ def test_the_app_checks_its_database(monkeypatch):
     assert report.answer is Answer.GOOD, report.reason
 ```
 
-`check()` fills the placeholders in the command and in the environment variables. It takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work, and `ValueError` if an argument isn't valid.
+`check()` fills the placeholders in the command and in the environment variables. It takes the same `host`, `port` and `timeout` as the command line. It raises `CannotStart` if the command, `openssl`, the host or the port doesn't work, and `ValueError` if an argument isn't valid. Control-C stops your command too, but a SIGTERM ends Python at once if your program doesn't handle it, and your command goes on.

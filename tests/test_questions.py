@@ -3,6 +3,7 @@
 import contextlib
 import socket
 import struct
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -148,6 +149,7 @@ def test_postgres_questions_that_libraries_ask_at_the_start(question):
         b"select client_addr from pg_stat_replication",
         b"select srvoptions from pg_foreign_server",
         b"select version() where pg_is_in_recovery()",
+        b"select current_setting('primary_conninfo') from pg_type limit 1",
     ],
 )
 def test_postgres_questions_that_can_lead_to_another_server(question):
@@ -203,6 +205,7 @@ def test_postgres_questions_that_can_lead_to_another_server(question):
         (b"show replica status", Topic.DATA),
         (b"show variables like 'innodb_read_only'", Topic.DATA),
         (b"select @@report_host", Topic.DATA),
+        (b"select @@report_host from information_schema.tables limit 1", Topic.DATA),
         (b"select member_host from performance_schema.replication_group_members", Topic.DATA),
         (b"select server_id from information_schema.replica_host_status", Topic.DATA),
         (b"select host from mysql.servers", Topic.DATA),
@@ -270,6 +273,91 @@ def test_the_answers_of_a_real_mysql_8(question, value):
     assert answer(a_talk(), question, mysql.DIALECT) == value
 
 
+@pytest.mark.parametrize(
+    ("question", "kind"),
+    [
+        (b"select 1 as ok", postgres.NUMBER),
+        (b"select 170000", postgres.NUMBER),  # This is also the value of a setting.
+        (b"show server_version_num", postgres.TEXT),
+        (b"select current_setting('server_version_num')", postgres.TEXT),
+        (b"select current_setting('server_version_num')::text", postgres.TEXT),
+        (b"select current_setting('server_version_num')::integer", postgres.NUMBER),
+        (b"select current_setting('server_version_num')::INT4 as x", postgres.NUMBER),
+        (b"select cast(current_setting('server_version_num') as int)", postgres.NUMBER),
+        (b"select pg_is_in_recovery()", postgres.YES_OR_NO),
+        (b"select oid::bigint from pg_type", postgres.TEXT),  # This answer has no rows.
+    ],
+)
+def test_the_question_decides_the_type_of_a_postgres_column(question, kind):
+    talk = a_talk()
+    column = postgres._result(talk, question + b"\0").columns[0][1]
+    assert struct.unpack("!I", column[-12:-8])[0] == kind
+    assert not talk.asked_data
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        b"select current_setting('server_version_num')::bigint",
+        b"select cast(current_setting('server_version_num') as numeric)",
+        b"select current_setting('transaction_read_only')::bool",
+        b"select version()::int",
+        b"select pg_is_in_recovery()::text",
+    ],
+)
+def test_a_cast_that_the_right_server_does_not_know_is_a_question_for_data(question):
+    talk = a_talk()
+    postgres._result(talk, question + b"\0")
+    assert talk.asked_data
+
+
+@pytest.mark.parametrize(
+    ("dialect", "change", "question", "is_unsure"),
+    [
+        (postgres, b"SET default_transaction_read_only=on", b"SHOW default_transaction_read_only", True),
+        (postgres, b"set default_transaction_read_only to on", b"show transaction_read_only", True),
+        (postgres, b"BEGIN READ ONLY", b"select current_setting('transaction_read_only')", True),
+        (postgres, b"begin", b"show transaction_read_only", False),
+        (postgres, b"SET client_min_messages TO warning", b"show standard_conforming_strings", False),
+        (
+            postgres,
+            b"select set_config('standard_conforming_strings', 'off', false)",
+            b"show standard_conforming_strings",
+            True,
+        ),
+        (postgres, b"set time zone 'UTC'", b"show timezone", True),
+        (postgres, b"select 1", b"set application_name = 'x'; show application_name", True),
+        (mysql, b"SET SESSION TRANSACTION READ ONLY", b"SELECT @@session.transaction_read_only", True),
+        (mysql, b"SET SESSION sql_mode = 'ANSI'", b"SELECT @@sql_mode", True),
+        (mysql, b"SET SESSION sql_mode = 'ANSI'", b"SHOW VARIABLES LIKE 'sql_mode'", True),
+        (mysql, b"SET NAMES utf8mb4", b"SELECT @@sql_mode, @@version", False),
+        (mysql, b"SELECT 1", b"SET SESSION sql_mode = concat(@@sql_mode, ',ANSI')", False),
+    ],
+)
+def test_a_setting_that_the_command_changed_is_a_question_for_data(dialect, change, question, is_unsure):
+    """The right server doesn't keep the new value."""
+    talk = a_talk()
+    answer(talk, change, dialect.DIALECT)
+    assert not talk.asked_data
+    answer(talk, question, dialect.DIALECT)
+    assert talk.asked_data is is_unsure
+
+
+def test_the_new_value_of_a_setting_is_not_kept():
+    talk = a_talk()
+    answer(talk, b"set session app.token = 'My-Real-One'", postgres.DIALECT)
+    assert talk.changes
+    assert b"my-real-one" not in b"".join(talk.changes).lower()
+
+
+def test_a_long_question_takes_little_time():
+    """Twice as many numbers must take twice the time, and not four times."""
+    question = b"select * from pg_type where oid in (%s)" % b",".join([b"1234"] * 40_000)
+    start = time.process_time()
+    assert topic_of(question, postgres.DIALECT) is Topic.SERVER
+    assert time.process_time() - start < 4
+
+
 def test_each_prepared_postgres_statement_keeps_its_own_answer():
     """Some libraries prepare several statements first. The last one must not give its answer to all."""
     ours, theirs = socket.socketpair()
@@ -300,9 +388,16 @@ def test_each_prepared_postgres_statement_keeps_its_own_answer():
 
     with ours:
         read_until_ready()
-        for name, question in ((b"one", b"select version()"), (b"two", b"select 2"), (b"three", b"show x")):
+        number = b"select current_setting('server_version_num')::int4"
+        for name, question in (
+            (b"one", b"select version()"),
+            (b"two", b"select 2"),
+            (b"number", number),
+            (b"three", b"show x"),
+        ):
             ours.sendall(message(b"P", name + b"\0" + question + b"\0\0\0"))
         for name, formats, result in (
+            (b"number", (1,), (1, struct.pack("!i", 170000))),
             (b"one", (), (0, b"PostgreSQL 17.0")),
             (b"two", (1,), (1, b"\0\0\0\2")),
             (b"two", (), (0, b"2")),
@@ -358,6 +453,21 @@ def test_mysql_commands_that_ask_for_data(command, asked_data):
         assert talk.asked_data == asked_data
 
 
+@pytest.mark.parametrize(
+    ("question", "columns"),
+    [
+        (b"select 1 /* a,b */", 1),
+        (b"select 1 -- a,b", 1),
+        (b"select concat('a,b')", 1),
+        (b"select @@sql_mode, @@version", 2),
+    ],
+)
+def test_a_comma_in_a_comment_is_not_a_mysql_column(question, columns):
+    with logged_in_to_mysql() as (_, send, read):
+        send(b"\x16" + question)
+        assert read() == struct.pack("<BIHHBH", 0, 1, columns, 0, 0, 0)
+
+
 def test_each_prepared_mysql_statement_keeps_its_own_answer():
     """Laravel prepares each question, and `select 1` too."""
     with logged_in_to_mysql() as (talk, send, read):
@@ -383,4 +493,4 @@ def test_each_prepared_mysql_statement_keeps_its_own_answer():
 
 
 def a_talk():
-    return SimpleNamespace(asked_server=False, asked_data=False)
+    return SimpleNamespace(asked_server=False, asked_data=False, changes=[])

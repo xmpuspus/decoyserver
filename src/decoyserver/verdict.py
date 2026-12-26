@@ -200,7 +200,10 @@ def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run]) -> Iterator[s
             "another connection, I did not see it. Use a command that connects, asks `select 1` and ends."
         )
     if any(talk.confused for run in [control, *fakes] for talk in run.conversations):
-        yield "Your command said something that I do not understand, so I can't judge it."
+        yield (
+            "Your command said something that I do not understand, or this computer had a fault, so I "
+            "can't judge it."
+        )
 
     for run in fakes:
         name = SERVER_NAMES[run.server]

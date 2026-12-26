@@ -28,6 +28,7 @@ QUIET_SECONDS = 1  # A program can leave a child behind that connects a moment l
 SECONDS_TO_STOP = 5
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 PROCESSES = Path("/proc")  # Linux shows its processes here. On macOS, `ps` shows them.
+START_TIME = 19  # The place in `/proc/PID/stat`, counted after the name of the program.
 
 
 @dataclass(frozen=True)
@@ -76,17 +77,15 @@ class Run:
         self._open = True
         self._listener = socket.create_server((LOOPBACK, lab.port), backlog=64)
         self._listener.settimeout(0.2)
+
+    def play(self) -> None:
+        """Control-C can end this at each moment. The caller has the run already, and closes it."""
         try:
             self._start()
-        except BaseException:
-            if hasattr(self, "_child"):  # A stop signal came just after the command started.
-                self._stop_command()
-            self.close()
-            raise
-        try:
             self._wait()
         finally:
-            self._stop_command()
+            if hasattr(self, "_child"):  # The command started.
+                self._stop_command()
 
     @property
     def reached(self) -> Reached:
@@ -218,19 +217,39 @@ def with_login(attempt: Attempt, login: int) -> Attempt:
     return replace(attempt, login=login)
 
 
+def _can_belong_to_the_command(process: Path) -> bool:
+    """True if it has the same user, and started after this program.
+
+    A Linux desktop always has older ones that hide their files, for example `ssh-agent`.
+    """
+    try:
+        started, mine = (
+            int((folder / "stat").read_text().rsplit(")", 1)[1].split()[START_TIME])
+            for folder in (process, PROCESSES / "self")
+        )
+        return process.stat().st_uid == os.geteuid() and started >= mine
+    except OSError:  # It ended a moment ago.
+        return False
+
+
 def is_in_a_process(password: str) -> bool | None:
     """True if a process still has the made-up password in its words or its environment.
 
-    None if this system does not show its processes.
+    None if this system does not show its processes, or if one that can belong to the command hides them.
     """
     wanted = password.encode()
     if (PROCESSES / "self/environ").exists():
+        hides = False
         for process in PROCESSES.glob("[0-9]*"):
             for name in ("environ", "cmdline"):
-                with contextlib.suppress(OSError):
+                try:
                     if wanted in (process / name).read_bytes():
                         return True
-        return False
+                except PermissionError:
+                    hides = hides or _can_belong_to_the_command(process)
+                except OSError:  # It ended a moment ago.
+                    pass
+        return None if hides else False
     try:
         listing = subprocess.run(["ps", "-axEww"], capture_output=True)
     except OSError:

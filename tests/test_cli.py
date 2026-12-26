@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import traceback
+from pathlib import Path
 
 import pytest
 from conftest import OPENS_PORT, PROGRAMS, program
@@ -208,6 +209,32 @@ def test_a_second_stop_signal_does_not_leave_the_command_behind(tmp_path):
         os.killpg(child, 0)
 
 
+@pytest.mark.parametrize(
+    ("step", "comes_first"),
+    [("_wait", True), ("_end_with", True), ("_end_with", False), ("_stop_command", False)],
+)
+def test_an_interrupted_check_leaves_nothing_behind(monkeypatch, step, comes_first):
+    """A Python program can catch Control-C, and start a second check on the same port."""
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        port = door.getsockname()[1]
+    real = getattr(runner.Run, step)
+    children = []
+
+    def interrupted(run, *words):
+        if children:
+            return real(run, *words)
+        children.append(run._child)
+        if not comes_first:
+            real(run, *words)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner.Run, step, interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        package.check("postgres", ["sleep", "60"], port=port, timeout=1)
+    assert children[0].returncode is not None
+    socket.create_server(("127.0.0.1", port)).close()
+
+
 def test_a_fault_of_the_tool_is_never_a_bad(monkeypatch, capsys):
     """Python ends with exit code 1 after a fault, and here 1 means that a fake server got the password."""
 
@@ -273,6 +300,36 @@ def test_a_hidden_list_of_processes_is_a_stop(monkeypatch, tmp_path, ps):
     report = package.check("postgres", program("postgres", "strict"))
     assert report.answer is package.Answer.STOP
     assert "can't read the list of processes" in report.reason
+
+
+@pytest.mark.parametrize(
+    ("error", "is_mine", "started", "answer"),
+    [
+        (PermissionError, True, 200, None),
+        (PermissionError, True, 50, False),  # It is older than this program, so the command didn't start it.
+        (PermissionError, False, 200, False),
+        (FileNotFoundError, True, 200, False),  # It ended a moment ago.
+        (ProcessLookupError, True, 200, False),
+    ],
+)
+def test_a_linux_process_that_hides_its_files(monkeypatch, tmp_path, error, is_mine, started, answer):
+    for name, start in (("self", 100), ("77", started)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "stat").write_text(f"77 (a) b) S {'0 ' * 18}{start} 0 0")
+        for file in ("environ", "cmdline"):
+            (tmp_path / name / file).write_bytes(b"")
+    read = Path.read_bytes
+
+    def hidden(path):
+        if path.parent.name == "77":
+            raise error
+        return read(path)
+
+    monkeypatch.setattr(runner, "PROCESSES", tmp_path)
+    monkeypatch.setattr(Path, "read_bytes", hidden)
+    user = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: user if is_mine else user + 1)
+    assert runner.is_in_a_process("Made-Up") is answer
 
 
 @pytest.mark.parametrize("protocol", ["postgres", "mysql"])

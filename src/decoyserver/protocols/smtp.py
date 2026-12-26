@@ -38,8 +38,7 @@ def speak(talk: Conversation) -> None:
                 _say(talk, b"220 go")
                 talk.start_tls()
         elif word == b"AUTH":
-            _log_in(talk, words[1:])
-            _say(talk, b"235 ok" if talk.server is Server.RIGHT else b"535 no")
+            _say(talk, _log_in(talk, words[1:]))
         elif word == b"DATA":
             _say(talk, b"354 go")
             while (line := _line(talk)) != b".":
@@ -72,12 +71,19 @@ def _abilities(talk: Conversation) -> bytes:
     return b"".join(b"250-" + line + b"\r\n" for line in lines[:-1]) + b"250 " + lines[-1]
 
 
-def _log_in(talk: Conversation, words: list[bytes]) -> None:
+def _log_in(talk: Conversation, words: list[bytes]) -> bytes:
+    """The answer to the login."""
     method, first = words[0].upper(), words[1:]
     data = base64.b64decode(first[0]) if first else b""
     questions = [b"Username:", b"Password:"] if method == b"LOGIN" else [b""]
     for question in questions[len(first) :]:
         _say(talk, b"334 " + base64.b64encode(question))
-        data = base64.b64decode(_line(talk).strip(b"*"))
-    if data:
-        talk.reach(Reached.PASSWORD, password=data)
+        line = _line(talk)
+        if line == b"*":
+            return b"501 cancelled"
+        data = base64.b64decode(line)
+    # PLAIN sends another name, the user and the password, with a zero byte after each name.
+    password = data if method == b"LOGIN" else data.split(b"\0", 2)[-1]
+    if password:
+        talk.reach(Reached.PASSWORD, password=password)
+    return b"235 ok" if talk.server is Server.RIGHT else b"535 no"
