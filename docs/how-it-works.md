@@ -57,6 +57,6 @@ A program can end and leave a child behind that connects a moment later. So deco
 
 - It waits one second after your command ends.
 - It stops your command and the programs that run with it. A service that leaves this group goes on.
-- It looks for the made-up password in the list of processes. If it finds one or can't read the list, the answer is STOP. On Linux, the answer is also STOP if a new process of your user hides its files.
+- It looks for the made-up password in the list of processes. If it finds one or can't read the list, the answer is STOP. On Linux, it looks up to five times. If a new process of your user still hides its files, the answer is STOP too.
 
 On macOS, that list doesn't show everything, so [decoyserver can miss a service](limits.md#connections-that-decoyserver-didnt-see).

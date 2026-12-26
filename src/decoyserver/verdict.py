@@ -105,6 +105,8 @@ NO_REAL_SETTINGS = (
 
 
 def judge(lab: Lab, control: Run, fakes: Sequence[Run], runs: int) -> Report:
+    # This can take a second, and the servers still listen. So look first, and then read what they got.
+    goes_on = is_in_a_process(lab.password)
     leaks = [run for run in fakes if run.reached >= Reached.MAIL]
     notes: list[str] = []
     fix = ""
@@ -114,7 +116,7 @@ def judge(lab: Lab, control: Run, fakes: Sequence[Run], runs: int) -> Report:
         fix = FIXES[lab.protocol.name]
         notes += _notes_for_bad(lab, leaks)
     else:
-        stop = next(_reasons_to_stop(lab, control, fakes), None)
+        stop = next(_reasons_to_stop(lab, control, fakes, goes_on), None)
         answer = Answer.STOP if stop else Answer.GOOD
         reason = stop or "Your command refused all three fake servers."
         if not stop:
@@ -167,21 +169,25 @@ def _notes_for_bad(lab: Lab, leaks: Sequence[Run]) -> Iterator[str]:
         yield ONLY_LOOPBACK
 
 
-def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run]) -> Iterator[str]:
+def _reasons_to_stop(lab: Lab, control: Run, fakes: Sequence[Run], goes_on: bool | None) -> Iterator[str]:
     """The first reason counts, so the most useful ones come first."""
+    slow = ""
+    if not control.ended_at:
+        slow = (
+            f" It ran into the limit of {lab.timeout:g} seconds. If it is only slow, set a higher --timeout."
+        )
     if not control.conversations:
         yield (
             "Your command did not connect to me. Write {url}, or {host} and {port}, where it reads its "
-            "server. It may have used your real server."
+            "server. It may have used your real server." + slow
         )
     if control.reached < Reached.BOUND_LOGIN:
         yield (
             "Your command did not log in to the right server either, so the fake ones prove nothing. "
             "Maybe it does not trust my test authority. If it has a setting for the authority, write "
-            "{ca} there, for example sslrootcert={ca}."
+            "{ca} there, for example sslrootcert={ca}." + slow
         )
     late = any(talk.reached_at > control.ended_at for talk in control.conversations)
-    goes_on = is_in_a_process(lab.password)
     if (control.ended_at and late) or goes_on:
         yield "Your command goes on in the background after it ends, so I can't see all of it."
     if goes_on is None:

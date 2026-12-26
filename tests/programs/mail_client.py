@@ -12,6 +12,8 @@ import time
 
 HOST, PORT, PASSWORD, CASE = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 STRICT = ssl.create_default_context()
+# Without a name, smtplib looks up the name of this computer. On the Macs of GitHub, that took 70 seconds.
+NAME = "app.test"
 
 
 def send(server, login=True):
@@ -22,7 +24,7 @@ def send(server, login=True):
 
 
 def with_starttls():
-    server = smtplib.SMTP(HOST, PORT, timeout=9)
+    server = smtplib.SMTP(HOST, PORT, NAME, timeout=9)
     server.ehlo()
     if CASE == "starttls-unchecked":
         server.starttls(context=ssl._create_unverified_context())
@@ -52,9 +54,9 @@ def with_starttls():
 if CASE == "by-port":  # The usual rule in mail programs: 465 is encrypted, and each other port is not.
     CASE = "tls-strict" if PORT == 465 else "if-offered"
 if CASE == "tls-unchecked":
-    send(smtplib.SMTP_SSL(HOST, PORT, timeout=9, context=ssl._create_unverified_context()))
+    send(smtplib.SMTP_SSL(HOST, PORT, NAME, timeout=9, context=ssl._create_unverified_context()))
 elif CASE == "tls-strict":
-    send(smtplib.SMTP_SSL(HOST, PORT, timeout=9, context=STRICT))
+    send(smtplib.SMTP_SSL(HOST, PORT, NAME, timeout=9, context=STRICT))
 elif CASE == "tls-late":
     raw = socket.create_connection((HOST, PORT), timeout=9)
     time.sleep(4)

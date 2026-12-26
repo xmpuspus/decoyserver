@@ -1,6 +1,7 @@
 """The command line: its messages, its exit codes, and what it leaves behind."""
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from conftest import OPENS_PORT, PROGRAMS, program
 import decoyserver as package
 from decoyserver import cli, runner, verdict
 from decoyserver.certificates import Certificates
+from decoyserver.conversation import Reached, Server
 
 
 def test_version(decoyserver):
@@ -128,6 +130,24 @@ def test_the_docker_name_of_this_computer_is_fine_with_each_address(lookup):
 def test_placeholders_work_in_the_environment(decoyserver):
     result = decoyserver("postgres", ["sh", "-c", f"{OPENS_PORT} $WHERE"], env={"WHERE": "{host} {port}"})
     assert "did not log in to the right server" in result.out
+
+
+@pytest.mark.parametrize(
+    ("command", "problem"),
+    [
+        (f"{OPENS_PORT} {{host}} {{port}}; sleep 60", "did not log in to the right server"),
+        ("sleep 60", "did not connect to me"),
+    ],
+)
+def test_a_slow_command_gets_advice_about_the_time_limit(decoyserver, command, problem):
+    """The start of a program or the look-up of a name can take longer than the limit."""
+    result = decoyserver("postgres", ["sh", "-c", command], "--timeout", "2", "--json")
+    assert result.answer == "STOP"
+    assert problem in result.json["reason"]
+    assert "the limit of 2 seconds. If it is only slow, set a higher --timeout." in result.json["reason"]
+    quick = decoyserver("postgres", ["sh", "-c", command.replace("sleep 60", "true")], "--json")
+    assert problem in quick.json["reason"]
+    assert "--timeout" not in quick.json["reason"]
 
 
 def test_a_shell_variable_is_not_a_placeholder(decoyserver):
@@ -308,6 +328,7 @@ def test_a_hidden_list_of_processes_is_a_stop(monkeypatch, tmp_path, ps):
         (PermissionError, True, 200, None),
         (PermissionError, True, 50, False),  # It is older than this program, so the command didn't start it.
         (PermissionError, False, 200, False),
+        (OSError(errno.ENOMEM, "no memory"), True, 200, None),
         (FileNotFoundError, True, 200, False),  # It ended a moment ago.
         (ProcessLookupError, True, 200, False),
     ],
@@ -315,7 +336,8 @@ def test_a_hidden_list_of_processes_is_a_stop(monkeypatch, tmp_path, ps):
 def test_a_linux_process_that_hides_its_files(monkeypatch, tmp_path, error, is_mine, started, answer):
     for name, start in (("self", 100), ("77", started)):
         (tmp_path / name).mkdir()
-        (tmp_path / name / "stat").write_text(f"77 (a) b) S {'0 ' * 18}{start} 0 0")
+        # Linux cuts a long name after 15 bytes, so it can end with half a letter.
+        (tmp_path / name / "stat").write_bytes(b"77 (a) b\xc3) S %s%d 0 0" % (b"0 " * 18, start))
         for file in ("environ", "cmdline"):
             (tmp_path / name / file).write_bytes(b"")
     read = Path.read_bytes
@@ -330,6 +352,55 @@ def test_a_linux_process_that_hides_its_files(monkeypatch, tmp_path, error, is_m
     user = os.geteuid()
     monkeypatch.setattr(os, "geteuid", lambda: user if is_mine else user + 1)
     assert runner.is_in_a_process("Made-Up") is answer
+
+
+@pytest.mark.parametrize(
+    ("environment", "later", "answer"),
+    [
+        (b"A=1", "77", False),
+        (b"A=Made-Up", "77", True),
+        (b"A=Made-Up", "78", True),  # It ends before the next look, and a child of it goes on.
+        (b"A=1", "gone", None),  # The list is empty, and that is a fault.
+    ],
+)
+def test_a_linux_process_that_starts_at_this_moment(monkeypatch, tmp_path, environment, later, answer):
+    """Linux hides the files of a program for a moment while it starts."""
+    for name in ("self", "77"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "stat").write_text(f"77 (a) S {'0 ' * 18}100 0 0")
+        (tmp_path / name / "environ").write_bytes(environment)
+        (tmp_path / name / "cmdline").write_bytes(b"")
+    read, looks = Path.read_bytes, []
+
+    def hidden_at_first(path):
+        looks.append(path)
+        if len(looks) == 2:
+            (tmp_path / "77").rename(tmp_path / later)
+        if len(looks) <= 8:  # It hides its two files for four looks.
+            raise PermissionError
+        return read(path)
+
+    monkeypatch.setattr(runner, "PROCESSES", tmp_path)
+    monkeypatch.setattr(Path, "read_bytes", hidden_at_first)
+    assert runner.is_in_a_process("Made-Up") is answer
+
+
+def test_a_password_that_arrives_during_the_look_at_the_processes(monkeypatch):
+    """The look can take a second, and the fake servers still listen then."""
+    runs, play = [], runner.Run.play
+
+    def played(run):
+        runs.append(run)
+        play(run)
+
+    def look(password):
+        fake = next(run for run in runs if run.server is Server.SELF_SIGNED)
+        fake.own_conversations[0].reached = Reached.PASSWORD
+        return False
+
+    monkeypatch.setattr(runner.Run, "play", played)
+    monkeypatch.setattr(verdict, "is_in_a_process", look)
+    assert package.check("postgres", program("postgres", "strict")).answer is package.Answer.BAD
 
 
 @pytest.mark.parametrize("protocol", ["postgres", "mysql"])
