@@ -15,7 +15,7 @@ import struct
 from dataclasses import dataclass
 
 from decoyserver.conversation import Conversation, Reached, Server
-from decoyserver.protocols.questions import Dialect, answer, column_name, constant
+from decoyserver.protocols.questions import Dialect, answer, column_name, constant, keep_change
 
 CANCEL_REQUEST, SSL_REQUEST, GSS_REQUEST = 80877102, 80877103, 80877104
 PROTOCOL_3 = 3
@@ -24,6 +24,8 @@ READY = (b"Z", b"I")
 YES_OR_NO, NUMBER, TEXT = 16, 23, 25
 CAST = re.compile(rb"(?:::\s*|\bas\s+(?=\w+\s*\)))(\w+)", re.I)  # `x::int` and `cast(x as int)`
 NUMBER_CASTS = {b"int", b"int4", b"integer"}
+OPTION = re.compile(rb"(?:^|\s)(?:-c\s*|--)([\w.-]+)=")  # `-c search_path=a` and `--search-path=a`
+NOT_SETTINGS = {b"", b"user", b"database", b"replication"}
 ITERATIONS = 4096
 SETTINGS = {
     b"server_version_num": b"170000",
@@ -93,7 +95,7 @@ def _open(talk: Conversation) -> None:
     while True:
         size, code = struct.unpack("!II", talk.read(8))
         if code >> 16 == PROTOCOL_3:
-            talk.read(size - 8)
+            _keep_changes(talk, talk.read(size - 8))
             return
         talk.reach(Reached.HUNG_UP)
         if code == CANCEL_REQUEST:
@@ -105,6 +107,17 @@ def _open(talk: Conversation) -> None:
             talk.start_tls()
         else:
             talk.send(b"N")
+
+
+def _keep_changes(talk: Conversation, startup: bytes) -> None:
+    """The startup message can change settings, for example with PGOPTIONS."""
+    words = startup.split(b"\0")
+    for name, value in zip(words[::2], words[1::2], strict=False):
+        if name == b"options":
+            for changed in OPTION.findall(value):
+                keep_change(talk, changed.replace(b"-", b"_"))
+        elif name not in NOT_SETTINGS and SETTINGS.get(name) != value:
+            keep_change(talk, name)
 
 
 def _log_in(talk: Conversation, login: Login) -> None:

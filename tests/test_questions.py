@@ -326,6 +326,10 @@ def test_a_cast_that_the_right_server_does_not_know_is_a_question_for_data(quest
             True,
         ),
         (postgres, b"set time zone 'UTC'", b"show timezone", True),
+        (postgres, b"set search_path to private", b"select current_schema()", True),
+        (postgres, b"set search_path to private", b"select current_schemas(true)", True),
+        (postgres, b"set search_path to private", b'show "search_path"', True),
+        (postgres, b"set time zone 'UTC'", b"select current_schema()", False),
         (postgres, b"select 1", b"set application_name = 'x'; show application_name", True),
         (mysql, b"SET SESSION TRANSACTION READ ONLY", b"SELECT @@session.transaction_read_only", True),
         (mysql, b"SET SESSION sql_mode = 'ANSI'", b"SELECT @@sql_mode", True),
@@ -340,6 +344,29 @@ def test_a_setting_that_the_command_changed_is_a_question_for_data(dialect, chan
     answer(talk, change, dialect.DIALECT)
     assert not talk.asked_data
     answer(talk, question, dialect.DIALECT)
+    assert talk.asked_data is is_unsure
+
+
+@pytest.mark.parametrize(
+    ("startup", "question", "is_unsure"),
+    [
+        (b"options\0-c default_transaction_read_only=on\0", b"show transaction_read_only", True),
+        (b"options\0-cwork_mem=1MB --search-path=private\0", b"select current_schema()", True),
+        (b"options\0-c work_mem=1MB\0", b"select current_schema()", False),
+        (b"search_path\0private\0", b"show search_path", True),
+        (b"standard_conforming_strings\0on\0", b"show standard_conforming_strings", False),
+        (b"client_encoding\0UTF8\0", b"show transaction_read_only", False),
+        (b"replication\0database\0", b"select version()", False),
+    ],
+)
+def test_the_first_message_can_change_a_setting(startup, question, is_unsure):
+    """PGOPTIONS does this, and so do some libraries."""
+    body = b"user\0app\0database\0db\0" + startup + b"\0"
+    parts = {8: struct.pack("!II", len(body) + 8, 3 << 16), len(body): body}
+    talk = a_talk()
+    talk.read = parts.get
+    postgres._open(talk)
+    answer(talk, question, postgres.DIALECT)
     assert talk.asked_data is is_unsure
 
 

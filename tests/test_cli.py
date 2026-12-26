@@ -406,6 +406,11 @@ def test_a_failed_test_does_not_print_the_output_of_the_command():
     assert "My-Real-One" not in repr(report)
 
 
+def test_a_long_line_of_output_does_not_fill_the_memory():
+    report = package.check("postgres", [sys.executable, "-c", "print('x' * 25_000)"])
+    assert [len(line) for line in report.last_lines] == [10_000, 10_000, 5_000]
+
+
 def test_the_log_of_a_test_does_not_get_the_password():
     with pytest.raises(package.CannotStart) as error:
         package.check("postgres", ["/dev/null/{password}"])

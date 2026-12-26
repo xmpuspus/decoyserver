@@ -24,6 +24,7 @@ from decoyserver.protocols import Protocol
 LOOPBACK = "127.0.0.1"
 USER, DATABASE = "app", "db"
 LAST_LINES = 3
+LONGEST_LINE = 10_000  # A command can print a whole file on one line.
 QUIET_SECONDS = 1  # A program can leave a child behind that connects a moment later.
 SECONDS_TO_STOP = 5
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -137,7 +138,7 @@ class Run:
     def _read_output(self) -> None:
         assert self._child.stdout is not None
         with self._child.stdout as output:
-            self._lines.extend(output)
+            self._lines.extend(iter(lambda: output.readline(LONGEST_LINE), b""))
 
     def _accept(self) -> None:
         while self._open:

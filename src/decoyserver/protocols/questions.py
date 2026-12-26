@@ -48,7 +48,7 @@ CHANGE = re.compile(rb"\b(?:set|set_config|begin|start)\b", re.I)
 NEW_SETTING = re.compile(rb"\bset_config\s*\(\s*'([\w.]+)'", re.I)
 SETTING = re.compile(
     rb"(?:\bshow\s+(?:(?:session\s+|global\s+)?variables\s+like\s+')?|\bcurrent_setting\s*\(\s*'|@@(?:\w+\.)?)"
-    rb"(\w+)",
+    rb"[\"`]?(\w+)",
     re.I,
 )
 COLUMN_ALIAS = rb"(?:\s+(?:as\s+)?[\"`]?\w+[\"`]?)?"
@@ -135,11 +135,19 @@ def _asks_for_a_change(talk: Conversation, question: bytes, dialect: Dialect) ->
         if CHANGE.search(clean):
             talk.changes += map(_squeeze, [clean, *NEW_SETTING.findall(statement)])
             continue
-        for name in map(_squeeze, SETTING.findall(statement)):
+        names = SETTING.findall(statement)
+        if b"current_schema" in clean.lower():
+            names.append(b"search_path")
+        for name in map(_squeeze, names):
             wanted = b"readonly" if name.endswith(b"readonly") else name  # `begin read only` changes these.
             if any(wanted in change for change in talk.changes):
                 return True
     return False
+
+
+def keep_change(talk: Conversation, name: bytes) -> None:
+    """A command can also change a setting before its first question."""
+    talk.changes.append(_squeeze(name))
 
 
 def _squeeze(text: bytes) -> bytes:
